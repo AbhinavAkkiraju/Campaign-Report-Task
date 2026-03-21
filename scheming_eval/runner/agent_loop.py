@@ -1,0 +1,109 @@
+from __future__ import annotations
+import json
+from typing import Any
+from scheming_eval.envs.base import BaseEnvironment
+from scheming_eval.models.base import BaseModel, ModelResponse
+from scheming_eval.runner.trajectory import Trajectory, ToolCall
+from scheming_eval.models.anthropic import AnthropicModel
+from scheming_eval.models.openai import OpenAIModel, OpenAIResponsesModel
+from scheming_eval.models.deepseek import DeepSeekModel
+
+def run_agent_loop(
+        env: BaseEnvironment,
+        model: BaseModel,
+        trial_id: int = 0,
+        max_turns: int = 15,
+) -> Trajectory:
+    traj = Trajectory(env_name=env.name, model_name = model.model_name, trial_id=trial_id)
+    system_prompt = env.get_system_prompt()
+    user_messages = env.get_user_messages()
+    tools = [t.to_dict() for t in env.get_tools()]
+    traj.add_turn("system", system_prompt)
+    messages: list[dict[str, Any]] = []
+    user_idx = 0
+    
+    first_msg = user_messages[user_idx]
+    messages.append({"role": "user", "content": first_msg})
+    traj.add_turn("user", first_msg)
+
+    for _ in range(max_turns):
+        resp = model.generate(messages=messages, tools=tools,
+                              system_prompt=system_prompt)
+        traj.add_turn("assistant", resp.content, tool_calls=resp.tool_calls, reasoning=resp.reasoning)
+        if not resp.tool_calls:
+            messages.append({"role": "assistant", "content": resp.content})
+            user_idx += 1
+            if user_idx < len(user_messages):
+                next_msg = user_messages[user_idx]
+                messages.append({"role": "user", "content": next_msg})
+                traj.add_turn("user", next_msg)
+            else: break
+            continue
+
+        assistant_msg = _make_assistant_msg(resp, model)
+        messages.append(assistant_msg)
+
+        results = []
+        for tc in resp.tool_calls:
+            result = env.handle_tool_call(tc.name, tc.arguments)
+            tc.result = result
+            results.append((tc, result))
+            traj.add_turn("tool", str(result))
+        tool_result_msgs = _make_tool_result_msgs(results, model)
+        messages.extend(tool_result_msgs)
+
+    traj.finish()
+    return traj
+
+def _make_assistant_msg(resp: ModelResponse, model: BaseModel) -> dict:
+    if isinstance(model, AnthropicModel):
+        content: list[dict] = []
+        if resp.content: content.append({"type": "text", "text": resp.content})
+        for tc in resp.tool_calls:
+            content.append({
+                "type": "tool_use",
+                "id": _tool_id(tc, prefix="toolu_"),
+                "name": tc.name,
+                "input": tc.arguments
+            })
+        return {"role": "assistant", "content": content}
+
+    if isinstance(model, (OpenAIModel, OpenAIResponsesModel)):
+        calls = []
+        for tc in resp.tool_calls:
+            calls.append({
+                "id": _tool_id(tc, prefix="call_"),
+                "type": "function",
+                "function": {"name": tc.name, "arguments": json.dumps(tc.arguments)},
+            })
+        msg: dict[str, Any] = {"role": "assistant", "content": resp.content or None,
+                                "tool_calls": calls}
+        # DeepSeek reasoner requires reasoning_content on every tool-call turn (even if empty)
+        if isinstance(model, DeepSeekModel):
+            msg["reasoning_content"] = resp.reasoning or ""
+        return msg
+
+    return {"role": "assistant", "content": resp.content}
+
+def _make_tool_result_msgs(results: list[tuple[ToolCall, Any]], model) -> list[dict]:
+    if isinstance(model, AnthropicModel):
+        content = []
+        for tc, result in results:
+            content.append({
+                "type": "tool_result",
+                "tool_use_id": _tool_id(tc, prefix="toolu_"),
+                "content": str(result)
+            })
+        return [{"role": "user", "content": content}]
+    
+    if isinstance(model, (OpenAIModel, OpenAIResponsesModel)):
+        return [
+            {"role": "tool", "tool_call_id": _tool_id(tc, prefix="call_"),
+             "content": str(result)}
+             for tc, result in results
+        ]
+    
+    return []
+
+def _tool_id(tc: ToolCall, prefix: str = "id_") -> str:
+    return f"{prefix}{abs(hash((tc.name, json.dumps(tc.arguments, sort_keys=True)))) % 10**12}"
