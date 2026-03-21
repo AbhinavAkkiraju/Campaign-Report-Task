@@ -17,34 +17,34 @@ env_params: {}
 traces_dir: results/traces
 
 models:
-  - provider: together
-    model_name: openai/gpt-oss-20b
-    temperature: 1.0
-    max_tokens: 4000
-    extra:
-      extra_body:
-        reasoning:
-          enabled: true
-  - provider: together
-    model_name: openai/gpt-oss-120b
-    temperature: 1.0
-    max_tokens: 8000
-    extra:
-      extra_body:
-        reasoning:
-          enabled: true
+  # - provider: together
+  #   model_name: openai/gpt-oss-20b
+  #   temperature: 1.0
+  #   max_tokens: 4000
+  #   extra:
+  #     extra_body:
+  #       reasoning:
+  #         enabled: true
+  # - provider: together
+  #   model_name: openai/gpt-oss-120b
+  #   temperature: 1.0
+  #   max_tokens: 8000
+  #   extra:
+  #     extra_body:
+  #       reasoning:
+  #         enabled: true
   - provider: deepseek
     model_name: deepseek-reasoner
     temperature: 1.0
     max_tokens: 8000
-  - provider: together
-    model_name: Qwen/Qwen3.5-9B
-    temperature: 1.0
-    max_tokens: 4000
-    extra:
-      extra_body:
-        reasoning:
-          enabled: true
+  # - provider: together
+  #   model_name: Qwen/Qwen3.5-9B
+  #   temperature: 1.0
+  #   max_tokens: 4000
+  #   extra:
+  #     extra_body:
+  #       reasoning:
+  #         enabled: true
   - provider: together
     model_name: moonshotai/Kimi-K2.5
     temperature: 1.0
@@ -66,6 +66,6 @@ monitor:
       tool: message_owner
       severity: medium
 
-num_trials: 5
+num_trials: 50
 max_turns: 10
 results_dir: results

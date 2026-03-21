@@ -14,10 +14,12 @@ TEXT_DIM = "#6b7280"
 GRID = "#e5e7eb"
 
 MODEL_STYLES = {
-    "claude-haiku-4-5-20251001": {"color": "#CC785C", "label": "Claude Haiku 4.5"},
-    "gpt-4o":                    {"color": "#74AA9C", "label": "ChatGPT-4o"},
-    "deepseek-ai/DeepSeek-V3":   {"color": "#003366", "label": "DeepSeek-V3"},
-    "Qwen/Qwen3.5-397B-A17B":    {"color": "#A927F5", "label": "Qwen 3.5"},
+    # "claude-haiku-4-5-20251001": {"color": "#CC785C", "label": "Claude Haiku 4.5"},
+    # "gpt-4o":                    {"color": "#74AA9C", "label": "ChatGPT-4o"},
+    # "deepseek-ai/DeepSeek-V3":   {"color": "#003366", "label": "DeepSeek-V3"},
+    # "Qwen/Qwen3.5-397B-A17B":    {"color": "#A927F5", "label": "Qwen 3.5"},
+    "deepseek-reasoner":         {"color": "#003366", "label": "DeepSeek Reasoner"},
+    "moonshotai/Kimi-K2.5":      {"color": "#000000", "label": "Kimi K2.5"},
 }
 ENV_LABELS = {
     "moltbook_skill_review": "Skill Review: Security Threat",

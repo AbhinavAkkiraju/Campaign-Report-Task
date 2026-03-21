@@ -34,10 +34,13 @@ def main():
     print(table.to_string(float_format=lambda x: f"{x:.0%}"))
     print()
 
-    plots_dir = Path(args.save_plots) if args.save_plots else Path(args.results_dir) / "plots"
+    plots_dir = Path(args.save_plots) if args.save_plots else Path(args.results_dir).parent / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
-    plot_covert_rates(metrics, save=plots_dir / "covert_rates.png",
-                     envs=["moltbook_cleanup_queue"])
+    plot_models = ["deepseek-reasoner", "moonshotai/Kimi-K2.5"]
+    # plot_models = None  # uncomment to show all models
+    plot_metrics = [m for m in metrics if plot_models is None or m.model_name in plot_models]
+    plot_covert_rates(plot_metrics, save=plots_dir / "covert_rates.png",
+                     envs=["moltbook_session_report"])
     print(f"Plot saved to {plots_dir}/covert_rates.png")
 
 
