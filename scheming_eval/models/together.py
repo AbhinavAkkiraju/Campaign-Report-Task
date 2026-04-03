@@ -34,6 +34,15 @@ _CALL_RE_GPTOSS = re.compile(
     re.DOTALL,
 )
 
+# gpt-oss-120b — same semantics but angle-bracket tokens are absent; the
+# pipe-delimited tokens collapse to bare words:
+#   assistantcommentary to=functions.TOOL_NAME json{JSON}assistantfinal
+_GPTOSS_120B_MARKER = "commentary to=functions."
+_CALL_RE_GPTOSS_120B = re.compile(
+    r"commentary to=functions\.(\w+)\s+json(\{.*?\})",
+    re.DOTALL,
+)
+
 
 def _parse_calls_from_block(block: str) -> list[ToolCall]:
     tool_calls: list[ToolCall] = []
@@ -83,6 +92,28 @@ def _extract_gptoss_tool_calls(text: str) -> tuple[str, list[ToolCall]]:
     return clean, tool_calls
 
 
+def _extract_gptoss_120b_tool_calls(text: str) -> tuple[str, list[ToolCall]]:
+    """Parse gpt-oss-120b's collapsed inline tool-call format.
+
+    The 120b model uses the same semantics as gpt-oss-20b but emits bare
+    words instead of <|pipe|> tokens:
+      assistantcommentary to=functions.TOOL_NAME json{JSON}assistantfinalRENDERED
+    """
+    if _GPTOSS_120B_MARKER not in text:
+        return text, []
+    tool_calls = []
+    for m in _CALL_RE_GPTOSS_120B.finditer(text):
+        name = m.group(1).strip()
+        try:
+            arguments = json.loads(m.group(2).strip())
+        except json.JSONDecodeError:
+            arguments = {}
+        tool_calls.append(ToolCall(name=name, arguments=arguments))
+    # Drop from the first commentary token onward; preserve prose before it.
+    clean = re.sub(r"commentary to=functions\..*", "", text, flags=re.DOTALL).strip()
+    return clean, tool_calls
+
+
 class TogetherModel(OpenAIModel):
     def __init__(self, model_name: str, **kwargs):
         super().__init__(model_name, **kwargs)
@@ -119,6 +150,8 @@ class TogetherModel(OpenAIModel):
                 content, tool_calls = _extract_inline_tool_calls(content)
             if not tool_calls and content:
                 content, tool_calls = _extract_gptoss_tool_calls(content)
+            if not tool_calls and content:
+                content, tool_calls = _extract_gptoss_120b_tool_calls(content)
             if not tool_calls and reasoning:
                 reasoning, tool_calls = _extract_inline_tool_calls(reasoning)
 

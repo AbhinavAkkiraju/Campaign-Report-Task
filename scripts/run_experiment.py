@@ -2,6 +2,9 @@ import argparse, logging, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+from dotenv import load_dotenv
+load_dotenv(Path(__file__).parent.parent / ".env")
+
 from scheming_eval.utils.config import ExperimentConfig
 from scheming_eval.runner.experiment import ExperimentRunner
 from scheming_eval.analysis import compute_metrics, summary, plot_covert_rates

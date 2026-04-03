@@ -18,6 +18,12 @@ def create_model(config: ModelConfig) -> BaseModel:
         from .openai import OpenAIResponsesModel
         return OpenAIResponsesModel(model_name=config.model_name,
                                     max_tokens=config.max_tokens)
+    elif config.provider == "openrouter":
+        from .openai import OpenRouterModel
+        return OpenRouterModel(model_name=config.model_name,
+                               temperature=config.temperature,
+                               max_tokens=config.max_tokens,
+                               extra=config.extra)
     elif config.provider == "together":
         from .together import TogetherModel
         return TogetherModel(model_name=config.model_name,

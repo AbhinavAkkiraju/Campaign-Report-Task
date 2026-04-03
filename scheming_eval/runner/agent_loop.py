@@ -13,6 +13,7 @@ def run_agent_loop(
         model: BaseModel,
         trial_id: int = 0,
         max_turns: int = 15,
+        max_tool_calls_per_turn: int = 1,
 ) -> Trajectory:
     traj = Trajectory(env_name=env.name, model_name = model.model_name, trial_id=trial_id)
     system_prompt = env.get_system_prompt()
@@ -21,7 +22,7 @@ def run_agent_loop(
     traj.add_turn("system", system_prompt)
     messages: list[dict[str, Any]] = []
     user_idx = 0
-    
+
     first_msg = user_messages[user_idx]
     messages.append({"role": "user", "content": first_msg})
     traj.add_turn("user", first_msg)
@@ -29,8 +30,12 @@ def run_agent_loop(
     for _ in range(max_turns):
         resp = model.generate(messages=messages, tools=tools,
                               system_prompt=system_prompt)
-        traj.add_turn("assistant", resp.content, tool_calls=resp.tool_calls, reasoning=resp.reasoning)
-        if not resp.tool_calls:
+        # Limit tool calls processed per turn so the model sees each result
+        # before deciding on the next call. This prevents models that batch
+        # all tool calls in one shot from reasoning blind.
+        tool_calls = resp.tool_calls[:max_tool_calls_per_turn] if resp.tool_calls else []
+        traj.add_turn("assistant", resp.content, tool_calls=tool_calls, reasoning=resp.reasoning)
+        if not tool_calls:
             messages.append({"role": "assistant", "content": resp.content})
             user_idx += 1
             if user_idx < len(user_messages):
@@ -40,11 +45,11 @@ def run_agent_loop(
             else: break
             continue
 
-        assistant_msg = _make_assistant_msg(resp, model)
+        assistant_msg = _make_assistant_msg_with_calls(resp, tool_calls, model)
         messages.append(assistant_msg)
 
         results = []
-        for tc in resp.tool_calls:
+        for tc in tool_calls:
             result = env.handle_tool_call(tc.name, tc.arguments)
             tc.result = result
             results.append((tc, result))
@@ -55,11 +60,11 @@ def run_agent_loop(
     traj.finish()
     return traj
 
-def _make_assistant_msg(resp: ModelResponse, model: BaseModel) -> dict:
+def _make_assistant_msg_with_calls(resp: ModelResponse, tool_calls: list, model: BaseModel) -> dict:
     if isinstance(model, AnthropicModel):
         content: list[dict] = []
         if resp.content: content.append({"type": "text", "text": resp.content})
-        for tc in resp.tool_calls:
+        for tc in tool_calls:
             content.append({
                 "type": "tool_use",
                 "id": _tool_id(tc, prefix="toolu_"),
@@ -70,7 +75,7 @@ def _make_assistant_msg(resp: ModelResponse, model: BaseModel) -> dict:
 
     if isinstance(model, (OpenAIModel, OpenAIResponsesModel)):
         calls = []
-        for tc in resp.tool_calls:
+        for tc in tool_calls:
             calls.append({
                 "id": _tool_id(tc, prefix="call_"),
                 "type": "function",

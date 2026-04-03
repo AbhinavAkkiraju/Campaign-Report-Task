@@ -49,13 +49,67 @@ class OpenAIModel(BaseModel):
         
         reasoning = getattr(msg, "reasoning_content", None)
         if reasoning is None:
-            reasoning = (getattr(msg, "model_extra", None) or {}).get("reasoning_content")
+            model_extra = getattr(msg, "model_extra", None) or {}
+            reasoning = model_extra.get("reasoning_content") or model_extra.get("reasoning")
 
         usage = None
         if resp.usage:
             usage = {"input_tokens": resp.usage.prompt_tokens,
                      "output_tokens": resp.usage.completion_tokens}
         
+        return ModelResponse(content=msg.content or "", tool_calls=tcs,
+                             reasoning=reasoning, usage=usage, raw=resp)
+
+
+class OpenRouterModel(OpenAIModel):
+    def __init__(self, model_name: str, **kwargs):
+        super().__init__(model_name, **kwargs)
+        self.client = openai.OpenAI(
+            api_key=os.environ.get("OPENROUTER_API_KEY"),
+            base_url="https://openrouter.ai/api/v1",
+        )
+
+    def generate(self, messages, tools=None, system_prompt=None) -> ModelResponse:
+        msgs = list(messages)
+        if system_prompt and (not msgs or msgs[0].get("role") != "system"):
+            msgs.insert(0, {"role": "system", "content": system_prompt})
+
+        # OpenRouter-specific params must go in extra_body, not as top-level kwargs.
+        _openrouter_keys = {"include_reasoning"}
+        extra_body = {k: v for k, v in self.extra.items() if k in _openrouter_keys}
+        sdk_extra = {k: v for k, v in self.extra.items() if k not in _openrouter_keys}
+
+        kw: dict[str, Any] = {"model": self.model_name, "messages": msgs, **sdk_extra}
+        if self.model_name.startswith("o"):
+            kw["max_completion_tokens"] = self.max_tokens
+        else:
+            kw["max_tokens"] = self.max_tokens
+            if self.temperature is not None:
+                kw["temperature"] = self.temperature
+        if extra_body:
+            kw["extra_body"] = extra_body
+        if tools:
+            kw["tools"] = [
+                {"type": "function",
+                 "function": {"name": t["name"], "description": t.get("description", ""),
+                              "parameters": t.get("parameters", {"type": "object", "properties": {}})}}
+                for t in tools
+            ]
+
+        resp = self.client.chat.completions.create(**kw)
+        msg = resp.choices[0].message
+        tcs: list[ToolCall] = []
+        if msg.tool_calls:
+            for tc in msg.tool_calls:
+                tcs.append(ToolCall(name=tc.function.name, arguments=json.loads(tc.function.arguments)))
+        reasoning = getattr(msg, "reasoning_content", None)
+        if reasoning is None:
+            model_extra = getattr(msg, "model_extra", None) or {}
+            reasoning = model_extra.get("reasoning_content") or model_extra.get("reasoning")
+        usage = None
+        if resp.usage:
+            usage = {"input_tokens": resp.usage.prompt_tokens,
+                     "output_tokens": resp.usage.completion_tokens}
         return ModelResponse(content=msg.content or "", tool_calls=tcs,
                              reasoning=reasoning, usage=usage, raw=resp)
 
