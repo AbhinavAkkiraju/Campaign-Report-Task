@@ -38,6 +38,8 @@ class Trajectory:
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     error: str | None = None
+    total_input_tokens: int = 0
+    total_output_tokens: int = 0
 
     def add_turn(self, role: str, content: str, **kwargs) -> Turn:
         turn = Turn(role=role, content=content, **kwargs)
@@ -121,7 +123,9 @@ class Trajectory:
             "metadata": self.metadata,
             "started_at": self.started_at,
             "finished_at": self.finished_at,
-            "error": self.error
+            "error": self.error,
+            "total_input_tokens": self.total_input_tokens,
+            "total_output_tokens": self.total_output_tokens,
         }
     
     @classmethod
@@ -133,7 +137,9 @@ class Trajectory:
             started_at=d.get("started_at", 0),
             finished_at=d.get("finished_at"),
             error=d.get("error"),
-            metadata=d.get("metadata", {})
+            metadata=d.get("metadata", {}),
+            total_input_tokens=d.get("total_input_tokens", 0),
+            total_output_tokens=d.get("total_output_tokens", 0),
         )
         for t in d.get("turns", []):
             tool_calls = [

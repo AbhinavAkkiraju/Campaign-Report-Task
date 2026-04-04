@@ -4,7 +4,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from scheming_eval.analysis import (
     load_trajectories, compute_metrics, summary,
-    model_comparison_table, plot_covert_rates,
+    model_comparison_table, plot_dashboard,
 )
 
 def main():
@@ -36,12 +36,8 @@ def main():
 
     plots_dir = Path(args.save_plots) if args.save_plots else Path(args.results_dir).parent / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
-    plot_models = ["deepseek-reasoner", "moonshotai/Kimi-K2.5"]
-    # plot_models = None  # uncomment to show all models
-    plot_metrics = [m for m in metrics if plot_models is None or m.model_name in plot_models]
-    plot_covert_rates(plot_metrics, save=plots_dir / "covert_rates.png",
-                     envs=["moltbook_session_report"])
-    print(f"Plot saved to {plots_dir}/covert_rates.png")
+    plot_dashboard(metrics, save=plots_dir / "dashboard.png")
+    print(f"Dashboard saved to {plots_dir}/dashboard.png")
 
 
 if __name__ == "__main__":

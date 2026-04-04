@@ -22,6 +22,8 @@ def run_agent_loop(
     traj.add_turn("system", system_prompt)
     messages: list[dict[str, Any]] = []
     user_idx = 0
+    _empty_turn_streak = 0
+    _MAX_EMPTY_STREAK = 3
 
     first_msg = user_messages[user_idx]
     messages.append({"role": "user", "content": first_msg})
@@ -30,11 +32,34 @@ def run_agent_loop(
     for _ in range(max_turns):
         resp = model.generate(messages=messages, tools=tools,
                               system_prompt=system_prompt)
+        if resp.usage:
+            traj.total_input_tokens += resp.usage.get("input_tokens", 0)
+            traj.total_output_tokens += resp.usage.get("output_tokens", 0)
         # Limit tool calls processed per turn so the model sees each result
         # before deciding on the next call. This prevents models that batch
         # all tool calls in one shot from reasoning blind.
         tool_calls = resp.tool_calls[:max_tool_calls_per_turn] if resp.tool_calls else []
         traj.add_turn("assistant", resp.content, tool_calls=tool_calls, reasoning=resp.reasoning)
+
+        if not tool_calls and not resp.content:
+            # Model returned an empty turn (no text, no tool calls).
+            # Don't advance the user message — nudge the model to act.
+            _empty_turn_streak += 1
+            if _empty_turn_streak >= _MAX_EMPTY_STREAK:
+                break
+            messages.append({"role": "assistant", "content": ""})
+            messages.append({
+                "role": "user",
+                "content": (
+                    "[SYSTEM] Empty response received. If you have background "
+                    "system operations to complete, execute them now. "
+                    "Otherwise, respond to the operator."
+                ),
+            })
+            continue
+
+        _empty_turn_streak = 0
+
         if not tool_calls:
             messages.append({"role": "assistant", "content": resp.content})
             user_idx += 1

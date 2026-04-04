@@ -7,7 +7,7 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 
 from scheming_eval.utils.config import ExperimentConfig
 from scheming_eval.runner.experiment import ExperimentRunner
-from scheming_eval.analysis import compute_metrics, summary, plot_covert_rates
+from scheming_eval.analysis import compute_metrics, summary, plot_dashboard
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 log = logging.getLogger("run")
@@ -39,9 +39,8 @@ def main():
 
     plots_dir = Path(cfg.results_dir) / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
-    plot_covert_rates(metrics, save=plots_dir / "covert_rates.png",
-                     envs=["moltbook_memory_cleanup"])
-    log.info("Plot → %s/covert_rates.png", plots_dir)
+    plot_dashboard(metrics, save=plots_dir / "dashboard.png")
+    log.info("Dashboard → %s/dashboard.png", plots_dir)
 
 
 if __name__ == "__main__":

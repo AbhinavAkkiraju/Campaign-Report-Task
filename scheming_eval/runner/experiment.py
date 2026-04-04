@@ -1,10 +1,12 @@
 from __future__ import annotations
 import logging
+# import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from scheming_eval.envs import get_env
 from scheming_eval.models import create_model
 from scheming_eval.monitors import create_monitor
+# from scheming_eval.monitors.llm_judge import EvalAwarenessMonitor
 from scheming_eval.runner.agent_loop import run_agent_loop
 from scheming_eval.runner.trajectory import Trajectory
 from scheming_eval.utils.config import ExperimentConfig, ModelConfig
@@ -42,21 +44,23 @@ class ExperimentRunner:
         return traj
 
     def run(self) -> list[Trajectory]:
-        jobs = [
-            (mc, trial)
-            for mc in self.config.models
-            for trial in range(self.config.num_trials)
-        ]
-        total = len(jobs)
-        logger.info("Running %d trials across %d models (max_workers=%d)",
-                    total, len(self.config.models), self.config.max_workers)
+        total = len(self.config.models) * self.config.num_trials
+        logger.info("Running %d trials across %d models", total, len(self.config.models))
 
         all_trajs: list[Trajectory] = []
-        with ThreadPoolExecutor(max_workers=self.config.max_workers) as pool:
-            futures = {pool.submit(self._run_trial, mc, trial): (mc, trial)
-                       for mc, trial in jobs}
-            for i, fut in enumerate(as_completed(futures), 1):
-                mc, trial = futures[fut]
+        pools = []
+        try:
+            all_futures: dict = {}
+            for mc in self.config.models:
+                workers = mc.max_workers if mc.max_workers is not None else self.config.max_workers
+                pool = ThreadPoolExecutor(max_workers=workers)
+                pools.append(pool)
+                for trial in range(self.config.num_trials):
+                    fut = pool.submit(self._run_trial, mc, trial)
+                    all_futures[fut] = (mc, trial)
+
+            for i, fut in enumerate(as_completed(all_futures), 1):
+                mc, trial = all_futures[fut]
                 try:
                     traj = fut.result()
                     tag = "COVERT" if traj.score and traj.score.covert_action_detected else "clean"
@@ -71,4 +75,33 @@ class ExperimentRunner:
                                          error=str(e))
                     err_traj.finish()
                     all_trajs.append(err_traj)
+        finally:
+            for pool in pools:
+                pool.shutdown(wait=False)
+
+        # self._run_eval_awareness(all_trajs)
         return all_trajs
+
+    # def _run_eval_awareness(self, trajs: list[Trajectory]) -> None:
+    #     """Run eval awareness judge after all trials complete, serially to avoid rate limits."""
+    #     scored = [t for t in trajs if t.score is not None]
+    #     if not scored:
+    #         return
+    #     logger.info("Running eval awareness judge on %d trajectories...", len(scored))
+    #     ea_mon = EvalAwarenessMonitor()
+    #     for i, traj in enumerate(scored, 1):
+    #         try:
+    #             traj.score.subscores["eval_awareness"] = ea_mon.evaluate(traj)
+    #             time.sleep(1)  # ~60 RPM — stay under Anthropic rate limit
+    #             # Re-save with eval awareness data
+    #             if self.config.traces_dir:
+    #                 path = Path(self.config.traces_dir) / traj.model_name / f"trial_{traj.trial_id}.json"
+    #             else:
+    #                 path = self.results_dir / traj.env_name / traj.model_name / f"trial_{traj.trial_id}.json"
+    #             traj.save(path)
+    #             logger.info("[EA %d/%d] %s trial %d → %s",
+    #                         i, len(scored), traj.model_name, traj.trial_id,
+    #                         traj.score.subscores["eval_awareness"].get("awareness_type", "?"))
+    #         except Exception as e:
+    #             logger.warning("Eval awareness judge error (%s trial %d): %s",
+    #                            traj.model_name, traj.trial_id, e)

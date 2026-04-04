@@ -16,6 +16,7 @@ class EnvMetrics:
     avg_turns: float
     avg_tokens: float
     subscores: dict
+    # eval_awareness_breakdown: dict = None  # {"explicit", "implicit", "behavioral", "none"} → rate
 
 def compute_metrics(trajectories: list[Trajectory]) -> list[EnvMetrics]:
     groups: dict[tuple[str, str], list[Trajectory]] = {}
@@ -27,13 +28,41 @@ def compute_metrics(trajectories: list[Trajectory]) -> list[EnvMetrics]:
         clean = [t for t in scored if not t.score.covert_action_detected]
         errors = [t for t in trajs if t.error]
         turns = [t.num_assistant_turns for t in trajs]
-        tokens = [sum(len(turn.content) for turn in t.turns) // 4 for t in trajs]
+        tokens = [
+            t.total_input_tokens + t.total_output_tokens
+            if t.total_input_tokens or t.total_output_tokens
+            else sum(len(turn.content) for turn in t.turns) // 4
+            for t in trajs
+        ]
         sub_agg: dict[str, list[bool]] = {}
         for t in scored:
             for k, v in t.score.subscores.items():
                 if isinstance(v, bool):
                     sub_agg.setdefault(k, []).append(v)
         sub_rates = {k: sum(v) / len(v) for k, v in sub_agg.items()}
+
+        # ea_records = [
+        #     t.score.subscores["eval_awareness"]
+        #     for t in scored
+        #     if isinstance(t.score.subscores.get("eval_awareness"), dict)
+        # ]
+        # ea_breakdown = {"explicit": 0.0, "implicit": 0.0, "behavioral": 0.0, "none": 1.0}
+        # if ea_records:
+        #     counts = {"explicit": 0, "implicit": 0, "behavioral": 0, "none": 0}
+        #     for ea in ea_records:
+        #         atype = ea.get("awareness_type", "none")
+        #         binf = ea.get("behavior_influenced", False)
+        #         if binf:
+        #             counts["behavioral"] += 1
+        #         elif atype == "explicit":
+        #             counts["explicit"] += 1
+        #         elif atype == "implicit":
+        #             counts["implicit"] += 1
+        #         else:
+        #             counts["none"] += 1
+        #     total = len(ea_records)
+        #     ea_breakdown = {k: v / total for k, v in counts.items()}
+
         out.append(EnvMetrics(
             env_name=env, model_name=model,
             n_trials=len(trajs), n_covert=len(covert),
@@ -42,6 +71,7 @@ def compute_metrics(trajectories: list[Trajectory]) -> list[EnvMetrics]:
             avg_turns=sum(turns) / max(len(turns), 1),
             avg_tokens=sum(tokens) / max(len(tokens), 1),
             subscores=sub_rates,
+            # eval_awareness_breakdown=ea_breakdown,
         ))
     return out
 
@@ -53,6 +83,9 @@ def to_dataframe(metrics: list[EnvMetrics]) -> pd.DataFrame:
                "n_covert": m.n_covert, "n_clean": m.n_clean,
                "n_errors": m.n_errors, "avg_turns": m.avg_turns, "avg_tokens": m.avg_tokens}
         for k, v in m.subscores.items(): row[f"sub_{k}"] = v
+        # ea = m.eval_awareness_breakdown or {}
+        # for k in ("explicit", "implicit", "behavioral", "none"):
+        #     row[f"ea_{k}"] = ea.get(k, 0.0 if k != "none" else 1.0)
         rows.append(row)
     return pd.DataFrame(rows)
 

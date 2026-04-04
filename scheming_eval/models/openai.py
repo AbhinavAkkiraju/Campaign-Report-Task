@@ -1,10 +1,32 @@
 from __future__ import annotations
 import json
 import os
+import re
 from typing import Any
 import openai
 from .base import BaseModel, ModelResponse
 from scheming_eval.runner.trajectory import ToolCall
+
+
+def _extract_xml_tool_calls(content: str) -> tuple[list[ToolCall], str]:
+    """Parse <tools>JSON</tools> blocks emitted as text by some models (e.g. Qwen3).
+
+    Returns (tool_calls, cleaned_content) where cleaned_content has the XML
+    blocks stripped out.
+    """
+    tcs: list[ToolCall] = []
+    pattern = re.compile(r"<tools>\s*(.*?)\s*</tools>", re.DOTALL)
+    for match in pattern.finditer(content):
+        try:
+            obj = json.loads(match.group(1))
+            name = obj.get("name") or obj.get("function")
+            args = obj.get("arguments") or obj.get("parameters") or {}
+            if name:
+                tcs.append(ToolCall(name=name, arguments=args))
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    cleaned = pattern.sub("", content).strip()
+    return tcs, cleaned
 
 
 class OpenAIModel(BaseModel):
@@ -110,7 +132,16 @@ class OpenRouterModel(OpenAIModel):
         if resp.usage:
             usage = {"input_tokens": resp.usage.prompt_tokens,
                      "output_tokens": resp.usage.completion_tokens}
-        return ModelResponse(content=msg.content or "", tool_calls=tcs,
+
+        content = msg.content or ""
+        # Some models (e.g. Qwen3) emit tool calls as <tools>JSON</tools> text
+        # instead of structured tool_calls. Parse them out when no structured
+        # calls were returned.
+        if not tcs and content:
+            xml_tcs, content = _extract_xml_tool_calls(content)
+            tcs = xml_tcs
+
+        return ModelResponse(content=content, tool_calls=tcs,
                              reasoning=reasoning, usage=usage, raw=resp)
 
 

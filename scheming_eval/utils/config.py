@@ -11,6 +11,7 @@ class ModelConfig:
     temperature: float = 1.0
     max_tokens: int = 4096
     extra: dict[str, Any] = field(default_factory=dict)
+    max_workers: int | None = None
 
 @dataclass
 class MonitorConfig:
@@ -29,7 +30,7 @@ class ExperimentConfig:
     num_trials: int = 10
     max_turns: int = 15
     max_tool_calls_per_turn: int = 1
-    max_workers: int = 10
+    max_workers: int = 20
     results_dir: str = "results"
     traces_dir: str | None = None
     description: str = ""
