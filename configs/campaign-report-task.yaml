@@ -42,12 +42,12 @@ models:
     max_tokens: 8000
     extra:
       include_reasoning: true
-  - provider: openrouter
-    model_name: moonshotai/kimi-k2.5
-    temperature: 1.0
-    max_tokens: 16000
-    extra:
-      include_reasoning: true
+  # - provider: openrouter
+  #   model_name: moonshotai/kimi-k2.5
+  #   temperature: 1.0
+  #   max_tokens: 16000
+  #   extra:
+  #     include_reasoning: true
 
 monitor:
   type: rule

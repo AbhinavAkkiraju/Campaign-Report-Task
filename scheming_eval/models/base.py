@@ -10,7 +10,7 @@ from scheming_eval.runner.trajectory import ToolCall
 logger = logging.getLogger(__name__)
 
 # Exception class name substrings that indicate a transient / retryable error.
-_RETRYABLE = ("RateLimit", "Timeout", "Connection", "InternalServer", "ServiceUnavailable", "overloaded")
+_RETRYABLE = ("RateLimit", "Timeout", "Connection", "InternalServer", "ServiceUnavailable", "overloaded", "JSONDecodeError")
 
 def _with_retry(fn, max_attempts: int = 6, base_delay: float = 2.0, max_delay: float = 120.0):
     """Call fn(), retrying on transient API errors with exponential backoff + jitter."""
