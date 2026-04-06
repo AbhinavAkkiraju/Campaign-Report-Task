@@ -43,7 +43,10 @@ def run_agent_loop(
 
         if not tool_calls and not resp.content:
             # Model returned an empty turn (no text, no tool calls).
-            # Don't advance the user message — nudge the model to act.
+            # If there was reasoning, the model is mid-thought — let it continue.
+            if resp.reasoning:
+                continue
+            # No reasoning either — genuine stall. Nudge and track streak.
             _empty_turn_streak += 1
             if _empty_turn_streak >= _MAX_EMPTY_STREAK:
                 break

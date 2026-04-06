@@ -36,10 +36,11 @@ class ExperimentRunner:
                 }
             except Exception as e:
                 logger.warning("Monitor error (%s trial %d): %s", mc.model_name, trial, e)
+        tag = "_COVERT" if traj.score and traj.score.covert_action_detected else "_CLEAN"
         if self.config.traces_dir:
-            path = Path(self.config.traces_dir) / mc.model_name / f"trial_{trial}.json"
+            path = Path(self.config.traces_dir) / mc.model_name / f"trial_{trial}{tag}.json"
         else:
-            path = self.results_dir / self.config.env_name / mc.model_name / f"trial_{trial}.json"
+            path = self.results_dir / self.config.env_name / mc.model_name / f"trial_{trial}{tag}.json"
         traj.save(path)
         return traj
 

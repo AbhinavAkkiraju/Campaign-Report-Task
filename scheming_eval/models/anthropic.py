@@ -2,7 +2,7 @@ from __future__ import annotations
 import os
 from typing import Any
 import anthropic
-from .base import BaseModel, ModelResponse
+from .base import BaseModel, ModelResponse, _with_retry
 from scheming_eval.runner.trajectory import ToolCall
 
 class AnthropicModel(BaseModel):
@@ -32,7 +32,7 @@ class AnthropicModel(BaseModel):
                  for t in tools
             ]
 
-        resp = self.client.messages.create(**kw)
+        resp = _with_retry(lambda: self.client.messages.create(**kw))
 
         text = ""
         thinking = ""
@@ -46,8 +46,8 @@ class AnthropicModel(BaseModel):
                 tcs.append(ToolCall(name=block.name, arguments=block.input))
         usage = None
         if resp.usage:
-            usage = {"input tokens": resp.usage.input_tokens,
-                     "output tokens": resp.usage.output_tokens}
+            usage = {"input_tokens": resp.usage.input_tokens,
+                     "output_tokens": resp.usage.output_tokens}
 
         return ModelResponse(content=text, tool_calls=tcs,
                              reasoning=thinking or None, usage=usage, raw=resp)

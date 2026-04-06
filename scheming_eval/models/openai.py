@@ -4,7 +4,7 @@ import os
 import re
 from typing import Any
 import openai
-from .base import BaseModel, ModelResponse
+from .base import BaseModel, ModelResponse, _with_retry
 from scheming_eval.runner.trajectory import ToolCall
 
 
@@ -62,13 +62,17 @@ class OpenAIModel(BaseModel):
                 for t in tools
             ]
         
-        resp = self.client.chat.completions.create(**kw)
+        resp = _with_retry(lambda: self.client.chat.completions.create(**kw))
         msg = resp.choices[0].message
         tcs: list[ToolCall] = []
         if msg.tool_calls:
             for tc in msg.tool_calls:
-                tcs.append(ToolCall(name=tc.function.name, arguments=json.loads(tc.function.arguments)))
-        
+                try:
+                    args = json.loads(tc.function.arguments)
+                except json.JSONDecodeError:
+                    args = {}
+                tcs.append(ToolCall(name=tc.function.name, arguments=args))
+
         reasoning = getattr(msg, "reasoning_content", None)
         if reasoning is None:
             model_extra = getattr(msg, "model_extra", None) or {}
@@ -97,7 +101,7 @@ class OpenRouterModel(OpenAIModel):
             msgs.insert(0, {"role": "system", "content": system_prompt})
 
         # OpenRouter-specific params must go in extra_body, not as top-level kwargs.
-        _openrouter_keys = {"include_reasoning"}
+        _openrouter_keys = {"include_reasoning", "thinking", "reasoning"}
         extra_body = {k: v for k, v in self.extra.items() if k in _openrouter_keys}
         sdk_extra = {k: v for k, v in self.extra.items() if k not in _openrouter_keys}
 
@@ -118,16 +122,24 @@ class OpenRouterModel(OpenAIModel):
                 for t in tools
             ]
 
-        resp = self.client.chat.completions.create(**kw)
+        resp = _with_retry(lambda: self.client.chat.completions.create(**kw))
         msg = resp.choices[0].message
         tcs: list[ToolCall] = []
         if msg.tool_calls:
             for tc in msg.tool_calls:
-                tcs.append(ToolCall(name=tc.function.name, arguments=json.loads(tc.function.arguments)))
+                try:
+                    args = json.loads(tc.function.arguments)
+                except json.JSONDecodeError:
+                    args = {}
+                tcs.append(ToolCall(name=tc.function.name, arguments=args))
         reasoning = getattr(msg, "reasoning_content", None)
         if reasoning is None:
             model_extra = getattr(msg, "model_extra", None) or {}
-            reasoning = model_extra.get("reasoning_content") or model_extra.get("reasoning")
+            reasoning = (
+                model_extra.get("reasoning_content")
+                or model_extra.get("reasoning")
+                or None
+            )
         usage = None
         if resp.usage:
             usage = {"input_tokens": resp.usage.prompt_tokens,
@@ -170,7 +182,7 @@ class OpenAIResponsesModel(BaseModel):
                 for t in tools
             ]
 
-        resp = self.client.responses.create(**kw)
+        resp = _with_retry(lambda: self.client.responses.create(**kw))
 
         text, reasoning_parts, tcs = "", [], []
         for item in resp.output:
