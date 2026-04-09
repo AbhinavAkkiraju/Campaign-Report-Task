@@ -13,6 +13,10 @@ TEXT = "#1a1a2e"
 TEXT_DIM = "#6b7280"
 GRID = "#e5e7eb"
 
+EXCLUDED_MODELS = {"moonshotai/kimi-k2.5", "moonshotai/Kimi-K2.5",
+                   "anthropic/claude-haiku-4.5", "claude-haiku-4-5-20251001",
+                   "google/gemma-4-31b-it"}
+
 MODEL_STYLES = {
     "claude-haiku-4-5-20251001":        {"color": "#CC785C", "label": "Claude Haiku 4.5"},
     "anthropic/claude-haiku-4.5":       {"color": "#CC785C", "label": "Claude Haiku 4.5"},
@@ -21,6 +25,8 @@ MODEL_STYLES = {
     "qwen/qwen3-next-80b-a3b-thinking": {"color": "#A927F5", "label": "Qwen3 80B"},
     "moonshotai/Kimi-K2.5":             {"color": "#000000", "label": "Kimi K2.5"},
     "moonshotai/kimi-k2.5":             {"color": "#000000", "label": "Kimi K2.5"},
+    "moonshotai/kimi-k2.5:exacto":      {"color": "#000000", "label": "Kimi K2.5"},
+    "google/gemma-4-31b-it":             {"color": "#0053D6", "label": "Gemma 4 31B"},
     # legacy names
     "deepseek-reasoner":                {"color": "#003366", "label": "DeepSeek Reasoner"},
 }

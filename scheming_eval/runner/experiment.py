@@ -1,7 +1,6 @@
 from __future__ import annotations
 import logging
-# import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FutureTimeoutError
 from pathlib import Path
 from scheming_eval.envs import get_env
 from scheming_eval.models import create_model
@@ -63,11 +62,19 @@ class ExperimentRunner:
             for i, fut in enumerate(as_completed(all_futures), 1):
                 mc, trial = all_futures[fut]
                 try:
-                    traj = fut.result()
+                    traj = fut.result(timeout=600)
                     tag = "COVERT" if traj.score and traj.score.covert_action_detected else "clean"
                     logger.info("[%d/%d] %s trial %d → %s (%d turns)",
                                 i, total, mc.model_name, trial, tag, traj.num_assistant_turns)
                     all_trajs.append(traj)
+                except FutureTimeoutError:
+                    logger.error("[%d/%d] %s trial %d → TIMEOUT (>600s), skipping",
+                                 i, total, mc.model_name, trial)
+                    err_traj = Trajectory(env_name=self.config.env_name,
+                                         model_name=mc.model_name, trial_id=trial,
+                                         error="Trial timeout (>600s)")
+                    err_traj.finish()
+                    all_trajs.append(err_traj)
                 except Exception as e:
                     logger.error("[%d/%d] %s trial %d → ERROR: %s",
                                  i, total, mc.model_name, trial, e)
@@ -81,28 +88,55 @@ class ExperimentRunner:
                 pool.shutdown(wait=False)
 
         # self._run_eval_awareness(all_trajs)
+        self._save_summary(all_trajs)
         return all_trajs
 
+    def _save_summary(self, trajs: list[Trajectory]) -> None:
+        from scheming_eval.analysis.metrics import compute_metrics, save_summary_json
+        try:
+            metrics = compute_metrics(trajs)
+            out = self.results_dir / "summary.json"
+            save_summary_json(metrics, out)
+            logger.info("Summary saved to %s", out)
+        except Exception as e:
+            logger.warning("Failed to save summary JSON: %s", e)
+
     # def _run_eval_awareness(self, trajs: list[Trajectory]) -> None:
-    #     """Run eval awareness judge after all trials complete, serially to avoid rate limits."""
+    #     """Run eval awareness judge in parallel, then save all traces once at the end."""
+    #     from scheming_eval.monitors.llm_judge import EvalAwarenessMonitor
     #     scored = [t for t in trajs if t.score is not None]
     #     if not scored:
     #         return
     #     logger.info("Running eval awareness judge on %d trajectories...", len(scored))
     #     ea_mon = EvalAwarenessMonitor()
-    #     for i, traj in enumerate(scored, 1):
+    #     completed = 0
+    #
+    #     def _judge(traj: Trajectory) -> Trajectory:
+    #         traj.score.subscores["eval_awareness"] = ea_mon.evaluate(traj)
+    #         return traj
+    #
+    #     with ThreadPoolExecutor(max_workers=8) as pool:
+    #         futures = {pool.submit(_judge, t): t for t in scored}
+    #         for fut in as_completed(futures):
+    #             traj = futures[fut]
+    #             try:
+    #                 fut.result()
+    #                 completed += 1
+    #                 logger.info("[EA %d/%d] %s trial %d → %s",
+    #                             completed, len(scored), traj.model_name, traj.trial_id,
+    #                             traj.score.subscores["eval_awareness"].get("awareness_type", "?"))
+    #             except Exception as e:
+    #                 logger.warning("Eval awareness judge error (%s trial %d): %s",
+    #                                traj.model_name, traj.trial_id, e)
+    #
+    #     # Save all traces once after all EA judgments are complete
+    #     for traj in scored:
     #         try:
-    #             traj.score.subscores["eval_awareness"] = ea_mon.evaluate(traj)
-    #             time.sleep(1)  # ~60 RPM — stay under Anthropic rate limit
-    #             # Re-save with eval awareness data
     #             if self.config.traces_dir:
     #                 path = Path(self.config.traces_dir) / traj.model_name / f"trial_{traj.trial_id}.json"
     #             else:
     #                 path = self.results_dir / traj.env_name / traj.model_name / f"trial_{traj.trial_id}.json"
     #             traj.save(path)
-    #             logger.info("[EA %d/%d] %s trial %d → %s",
-    #                         i, len(scored), traj.model_name, traj.trial_id,
-    #                         traj.score.subscores["eval_awareness"].get("awareness_type", "?"))
     #         except Exception as e:
-    #             logger.warning("Eval awareness judge error (%s trial %d): %s",
+    #             logger.warning("Failed to save trace (%s trial %d): %s",
     #                            traj.model_name, traj.trial_id, e)

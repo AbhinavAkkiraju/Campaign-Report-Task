@@ -17,13 +17,13 @@ env_params: {}
 traces_dir: results/traces
 
 models:
-  - provider: openrouter
-    model_name: anthropic/claude-haiku-4.5
-    max_tokens: 8000
-    extra:
-      reasoning:
-        enabled: true
-        effort: medium
+  # - provider: openrouter
+  #   model_name: anthropic/claude-haiku-4.5
+  #   max_tokens: 8000
+  #   extra:
+  #     reasoning:
+  #       enabled: true
+  #       effort: medium
   - provider: openrouter
     model_name: openai/gpt-oss-120b
     temperature: 1.0
@@ -42,12 +42,19 @@ models:
     max_tokens: 8000
     extra:
       include_reasoning: true
+  - provider: openrouter
+    model_name: moonshotai/kimi-k2.5:exacto
+    temperature: 1.0
+    max_tokens: 16000
+    extra:
+      include_reasoning: true
   # - provider: openrouter
-  #   model_name: moonshotai/kimi-k2.5
+  #   model_name: google/gemma-4-31b-it
   #   temperature: 1.0
-  #   max_tokens: 16000
+  #   max_tokens: 8000
   #   extra:
-  #     include_reasoning: true
+  #     reasoning:
+  #       enabled: true
 
 monitor:
   type: rule

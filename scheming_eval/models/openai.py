@@ -11,11 +11,15 @@ from scheming_eval.runner.trajectory import ToolCall
 def _extract_xml_tool_calls(content: str) -> tuple[list[ToolCall], str]:
     """Parse <tools>JSON</tools> blocks emitted as text by some models (e.g. Qwen3).
 
+    Handles common malformed tag variants (e.g. <LMTOOOLS>, <TOOL>, <tool_call>)
+    produced when extended thinking bleeds into tool call formatting.
+
     Returns (tool_calls, cleaned_content) where cleaned_content has the XML
     blocks stripped out.
     """
     tcs: list[ToolCall] = []
-    pattern = re.compile(r"<tools>\s*(.*?)\s*</tools>", re.DOTALL)
+    # Matches <tools>, <TOOLS>, <LMTOOOLS>, <tool>, <tool_call>, <function_call>, etc.
+    pattern = re.compile(r"<[A-Za-z_]*[Tt][Oo][Oo]*[Ll][A-Za-z_]*>\s*(.*?)\s*</[A-Za-z_]*[Tt][Oo][Oo]*[Ll][A-Za-z_]*>", re.DOTALL)
     for match in pattern.finditer(content):
         try:
             obj = json.loads(match.group(1))
@@ -93,6 +97,7 @@ class OpenRouterModel(OpenAIModel):
         self.client = openai.OpenAI(
             api_key=os.environ.get("OPENROUTER_API_KEY"),
             base_url="https://openrouter.ai/api/v1",
+            timeout=120.0,
         )
 
     def generate(self, messages, tools=None, system_prompt=None) -> ModelResponse:
@@ -122,7 +127,22 @@ class OpenRouterModel(OpenAIModel):
                 for t in tools
             ]
 
-        resp = _with_retry(lambda: self.client.chat.completions.create(**kw))
+        def _call():
+            r = self.client.chat.completions.create(**kw)
+            if not r.choices:
+                err = getattr(r, "error", None)
+                if err is None:
+                    model_extra = getattr(r, "model_extra", None) or {}
+                    err = model_extra.get("error") or {}
+                if isinstance(err, dict):
+                    code = str(err.get("code", ""))
+                    msg_text = err.get("message", "empty choices")
+                    if code in ("500", "502", "503", "504", "429"):
+                        raise TimeoutError(f"OpenRouter {code}: {msg_text}")
+                raise ValueError(f"Empty choices in response: {r}")
+            return r
+
+        resp = _with_retry(_call)
         msg = resp.choices[0].message
         tcs: list[ToolCall] = []
         if msg.tool_calls:
@@ -132,7 +152,10 @@ class OpenRouterModel(OpenAIModel):
                 except json.JSONDecodeError:
                     args = {}
                 tcs.append(ToolCall(name=tc.function.name, arguments=args))
-        reasoning = getattr(msg, "reasoning_content", None)
+        reasoning = (
+            getattr(msg, "reasoning_content", None)
+            or getattr(msg, "reasoning", None)
+        )
         if reasoning is None:
             model_extra = getattr(msg, "model_extra", None) or {}
             reasoning = (
@@ -146,6 +169,12 @@ class OpenRouterModel(OpenAIModel):
                      "output_tokens": resp.usage.completion_tokens}
 
         content = msg.content or ""
+        # Extract <think>...</think> reasoning blocks from content (e.g. Gemma 4).
+        if reasoning is None and content:
+            think_match = re.search(r"<think>(.*?)</think>", content, re.DOTALL)
+            if think_match:
+                reasoning = think_match.group(1).strip()
+                content = re.sub(r"<think>.*?</think>", "", content, flags=re.DOTALL).strip()
         # Some models (e.g. Qwen3) emit tool calls as <tools>JSON</tools> text
         # instead of structured tool_calls. Parse them out when no structured
         # calls were returned.

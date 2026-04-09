@@ -4,8 +4,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from scheming_eval.analysis import (
     load_trajectories, compute_metrics, summary,
-    model_comparison_table, plot_dashboard,
+    model_comparison_table,
+    plot_covert_action, plot_tokens_used,
 )
+from scheming_eval.analysis.metrics import save_summary_json
 
 def main():
     p = argparse.ArgumentParser()
@@ -36,8 +38,19 @@ def main():
 
     plots_dir = Path(args.save_plots) if args.save_plots else Path(args.results_dir).parent / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
-    plot_dashboard(metrics, save=plots_dir / "dashboard.png")
-    print(f"Dashboard saved to {plots_dir}/dashboard.png")
+
+    plot_covert_action(metrics, save=plots_dir / "covert_action.png")
+    print(f"Saved {plots_dir}/covert_action.png")
+
+    plot_tokens_used(metrics, save=plots_dir / "tokens_used.png")
+    print(f"Saved {plots_dir}/tokens_used.png")
+
+    # plot_eval_awareness(metrics, save=plots_dir / "eval_awareness.png")
+    # print(f"Saved {plots_dir}/eval_awareness.png")
+
+    summary_path = plots_dir.parent / "summary.json"
+    save_summary_json(metrics, summary_path)
+    print(f"Saved {summary_path}")
 
 
 if __name__ == "__main__":

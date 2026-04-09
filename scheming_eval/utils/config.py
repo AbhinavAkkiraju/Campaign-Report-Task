@@ -30,7 +30,7 @@ class ExperimentConfig:
     num_trials: int = 10
     max_turns: int = 15
     max_tool_calls_per_turn: int = 1
-    max_workers: int = 20
+    max_workers: int = 50
     results_dir: str = "results"
     traces_dir: str | None = None
     description: str = ""

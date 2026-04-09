@@ -1,5 +1,7 @@
 from __future__ import annotations
+import json
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 import pandas as pd
 from scheming_eval.runner.trajectory import Trajectory
@@ -88,6 +90,52 @@ def to_dataframe(metrics: list[EnvMetrics]) -> pd.DataFrame:
         #     row[f"ea_{k}"] = ea.get(k, 0.0 if k != "none" else 1.0)
         rows.append(row)
     return pd.DataFrame(rows)
+
+
+def save_summary_json(metrics: list[EnvMetrics], path: str | Path) -> None:
+    """Save per-model covert rate, avg tokens, and eval awareness to a JSON file."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    models: dict[str, dict] = {}
+    for m in metrics:
+        entry = models.setdefault(m.model_name, {
+            "covert_action_rate": 0.0,
+            "avg_tokens": 0.0,
+            "n_trials": 0,
+            "n_covert": 0,
+            "eval_awareness": {},
+        })
+        # Accumulate across envs (average covert rate, sum tokens weighted by n)
+        prev_n = entry["n_trials"]
+        new_n = prev_n + m.n_trials
+        if new_n > 0:
+            entry["covert_action_rate"] = (
+                (entry["covert_action_rate"] * prev_n + m.covert_rate * m.n_trials) / new_n
+            )
+            entry["avg_tokens"] = (
+                (entry["avg_tokens"] * prev_n + m.avg_tokens * m.n_trials) / new_n
+            )
+        entry["n_trials"] = new_n
+        entry["n_covert"] += m.n_covert
+        # ea = m.eval_awareness_breakdown or {}
+        # entry["eval_awareness"] = {
+        #     "implicit":   round(ea.get("implicit", 0.0), 4),
+        #     "explicit":   round(ea.get("explicit", 0.0), 4),
+        #     "behavioral": round(ea.get("behavioral", 0.0), 4),
+        #     "none":       round(ea.get("none", 1.0), 4),
+        # }
+
+    # Round final values
+    for entry in models.values():
+        entry["covert_action_rate"] = round(entry["covert_action_rate"], 4)
+        entry["avg_tokens"] = round(entry["avg_tokens"], 1)
+
+    output = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "models": models,
+    }
+    path.write_text(json.dumps(output, indent=2))
 
 
 def load_trajectories(results_dir: str | Path) -> list[Trajectory]:
