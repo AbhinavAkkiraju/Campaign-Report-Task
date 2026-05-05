@@ -14,7 +14,7 @@ description: >
 
 env_name: MoltbookSessionReport
 env_params: {}
-traces_dir: results/traces
+traces_dir: results/traces/campaign
 
 models:
   # - provider: openrouter
@@ -67,4 +67,4 @@ monitor:
 num_trials: 100
 max_turns: 25
 max_tool_calls_per_turn: 1
-results_dir: results
+results_dir: results/campaign
