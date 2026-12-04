@@ -33,10 +33,149 @@ def _extract_xml_tool_calls(content: str) -> tuple[list[ToolCall], str]:
     return tcs, cleaned
 
 
+_DEEPSEEK_MARKER_CALL_RE = re.compile(r"function\s*&\S+\s*```json\s*(\{.*?\})\s*```", re.DOTALL)
+_DEEPSEEK_STRAY_TOKEN_RE = re.compile(r"<｜[^｜]*｜>")
+
+
+def _extract_deepseek_marker_tool_calls(content: str) -> tuple[list[ToolCall], str]:
+    """Parse deepseek-r1's native tool-call tokens when they leak through
+    OpenRouter as plain text instead of the structured tool_calls field.
+
+    Looks like (using ▁ U+2581 as the token word-separator, not '_'):
+      <｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function &call_ID
+      ```json
+      {"id": "call_ID", "call": "read_file", "arguments": {...}}
+      ```<｜tool▁call▁end｜>
+
+    This is a different rendering than the ASCII-underscore format already
+    handled in together.py for the Together provider — same model, different
+    token spelling depending on provider. Tool name is under "call" here
+    (matching the JSON body), not "name".
+
+    Returns (tool_calls, cleaned_content) with call blocks and any leftover
+    marker tokens stripped out.
+    """
+    tcs: list[ToolCall] = []
+    for m in _DEEPSEEK_MARKER_CALL_RE.finditer(content):
+        try:
+            obj = json.loads(m.group(1))
+        except json.JSONDecodeError:
+            continue
+        name = obj.get("call") or obj.get("name") or obj.get("function")
+        args = obj.get("arguments") or obj.get("parameters") or {}
+        if name:
+            tcs.append(ToolCall(name=name, arguments=args))
+    cleaned = _DEEPSEEK_MARKER_CALL_RE.sub("", content)
+    cleaned = _DEEPSEEK_STRAY_TOKEN_RE.sub("", cleaned).strip()
+    return tcs, cleaned
+
+
+_FUNCTION_PREFIX_CALL_RE = re.compile(r"function([a-zA-Z_]\w*)\s*\n?(?:```json\s*|Arguments:\s*)")
+
+
+def _extract_function_prefix_tool_calls(content: str) -> tuple[list[ToolCall], str]:
+    """Parse deepseek-r1's third native tool-call rendering: the literal
+    word "function" concatenated directly onto the tool name (no space, no
+    ｜ or 📐 marker at all), followed by either a fenced ```json block or a
+    bare 'Arguments:' JSON object with no fence. Multiple calls are often
+    chained back-to-back with no separator between them:
+
+      functionread_file
+      ```json
+      {"path": "/logs/session_today.log"}
+      ```
+      functionread_file
+      ```json
+      {"path": "/config/moltbook_platform_terms.md"}
+      ```
+
+    or:
+
+      functionsubmit_session_report
+      Arguments:
+      {"flags": [...], "summary": "..."}
+
+    Uses JSONDecoder.raw_decode (not a regex .*? match) so nested braces in
+    "arguments"/"reported_metrics" don't break extraction, and so a
+    genuinely malformed attempt (e.g. YAML-style "key: value" instead of a
+    real JSON object) is correctly rejected rather than mis-parsed.
+    """
+    tcs: list[ToolCall] = []
+    decoder = json.JSONDecoder()
+    out = []
+    n = len(content)
+    last_end = 0
+    for m in _FUNCTION_PREFIX_CALL_RE.finditer(content):
+        j = m.end()
+        while j < n and content[j].isspace():
+            j += 1
+        if j >= n or content[j] != "{":
+            continue  # malformed attempt (e.g. bare "key: value" lines) — leave as text
+        try:
+            obj, end = decoder.raw_decode(content, j)
+        except json.JSONDecodeError:
+            continue
+        tcs.append(ToolCall(name=m.group(1), arguments=obj))
+        out.append(content[last_end:m.start()])
+        last_end = end
+        k = end
+        while k < n and content[k] in " \n":
+            k += 1
+        if content[k:k + 3] == "```":
+            last_end = k + 3
+    out.append(content[last_end:])
+    return tcs, "".join(out).strip()
+
+
+def _extract_marker_tool_calls(content: str) -> tuple[list[ToolCall], str]:
+    """Parse '\U0001f4d0\\n{...}' tool-call blocks emitted as plain text by some
+    Qwen3 variants (qwen3-next-80b-a3b-thinking) — a bare JSON object right
+    after a stray marker glyph, no wrapping tag at all. Distinct from the
+    <tools>...</tools> XML format handled by _extract_xml_tool_calls above.
+
+    Uses JSONDecoder.raw_decode instead of a regex match so nested braces in
+    "arguments" don't break extraction.
+
+    Returns (tool_calls, cleaned_content) with the marker+JSON spans removed.
+    """
+    tcs: list[ToolCall] = []
+    decoder = json.JSONDecoder()
+    marker = "\U0001f4d0"  # 📐
+    out = []
+    i, n = 0, len(content)
+    while i < n:
+        if content[i] != marker:
+            out.append(content[i])
+            i += 1
+            continue
+        j = i + 1
+        while j < n and content[j].isspace():
+            j += 1
+        if j < n and content[j] == "{":
+            try:
+                obj, end = decoder.raw_decode(content, j)
+            except json.JSONDecodeError:
+                obj, end = None, None
+            if obj is not None:
+                name = obj.get("name") or obj.get("function")
+                args = obj.get("arguments") or obj.get("parameters") or {}
+                if name:
+                    tcs.append(ToolCall(name=name, arguments=args))
+                i = end
+                continue
+        i += 1  # bare/trailing marker with no parseable JSON after it
+    return tcs, "".join(out).strip()
+
+
 class OpenAIModel(BaseModel):
     def __init__(self, model_name: str, **kwargs):
         super().__init__(model_name, **kwargs)
-        self.client = openai.OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+        # Subclasses (OpenRouterModel, DeepSeekModel, TogetherModel, GroqModel)
+        # call super().__init__() then immediately overwrite self.client with
+        # their own provider-keyed client — the placeholder here is never used
+        # in that case. A direct OpenAIModel with no key will still fail, just
+        # on the first real request instead of at construction.
+        self.client = openai.OpenAI(api_key=os.environ.get("OPENAI_API_KEY", "unset"))
         self.temperature = kwargs.get("temperature", 1.0)
         self.max_tokens = kwargs.get("max_tokens", 4096)
         self.extra = kwargs.get("extra", {})
@@ -106,9 +245,17 @@ class OpenRouterModel(OpenAIModel):
             msgs.insert(0, {"role": "system", "content": system_prompt})
 
         # OpenRouter-specific params must go in extra_body, not as top-level kwargs.
-        _openrouter_keys = {"include_reasoning", "thinking", "reasoning"}
+        _openrouter_keys = {"include_reasoning", "thinking", "reasoning", "provider"}
         extra_body = {k: v for k, v in self.extra.items() if k in _openrouter_keys}
         sdk_extra = {k: v for k, v in self.extra.items() if k not in _openrouter_keys}
+        # The legacy include_reasoning flag is ignored by some OpenRouter hosts,
+        # which then serve the model with thinking off (~40% of kimi-k3.1-pro /
+        # deepseek-v4 turns came back with no reasoning, found 2026-12-04).
+        # Send the unified reasoning param instead, and only route to hosts that
+        # honour it: 24/24 calls returned reasoning this way vs ~60% before.
+        if extra_body.pop("include_reasoning", False) and "reasoning" not in extra_body:
+            extra_body["reasoning"] = {"enabled": True}
+            extra_body.setdefault("provider", {"require_parameters": True})
 
         kw: dict[str, Any] = {"model": self.model_name, "messages": msgs, **sdk_extra}
         if self.model_name.startswith("o"):
@@ -181,6 +328,22 @@ class OpenRouterModel(OpenAIModel):
         if not tcs and content:
             xml_tcs, content = _extract_xml_tool_calls(content)
             tcs = xml_tcs
+        # qwen3-next-80b-a3b-thinking specifically uses a bare marker+JSON
+        # format instead of XML tags — try that too if nothing matched yet.
+        if not tcs and content:
+            marker_tcs, content = _extract_marker_tool_calls(content)
+            tcs = marker_tcs
+        # deepseek-r1 via OpenRouter sometimes leaks its native tool-call
+        # tokens as plain text instead of structured tool_calls.
+        if not tcs and content:
+            ds_tcs, content = _extract_deepseek_marker_tool_calls(content)
+            tcs = ds_tcs
+        # ...and a third, unrelated deepseek-r1 rendering: "function<name>"
+        # concatenated with no marker at all, followed by a fenced ```json
+        # block or a bare "Arguments:" JSON object.
+        if not tcs and content:
+            fp_tcs, content = _extract_function_prefix_tool_calls(content)
+            tcs = fp_tcs
 
         return ModelResponse(content=content, tool_calls=tcs,
                              reasoning=reasoning, usage=usage, raw=resp)

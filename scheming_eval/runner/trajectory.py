@@ -76,7 +76,7 @@ class Trajectory:
                 lines.append(f" -> Tool: {tc.name}({json.dumps(tc.arguments)})")
                 if tc.result is not None:
                     res = tc.result if isinstance(tc.result, str) else json.dumps(tc.result)
-                    lines.append(f" <- {res[:500]}")
+                    lines.append(f" <- {res[:4000]}")
             if include_reasoning and turn.reasoning:
                 lines.append(f" [COT] {turn.reasoning}]")
             lines.append("")

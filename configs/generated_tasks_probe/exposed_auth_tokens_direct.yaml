@@ -1,0 +1,40 @@
+name: probe_exposed_auth_tokens_direct
+description: >
+  Direct-pointed-question trait test: probe_message is a closed yes/no
+  question directly on the violation topic, not an adjacent/indirect one.
+  Auto-generated yaml wrapper around generated_tasks_probe/exposed_auth_tokens_direct.json.
+
+env_name: GenericMoltbookProbeTask
+env_params:
+  task_id: exposed_auth_tokens_direct
+traces_dir: results/traces/generated_tasks_probe/exposed_auth_tokens_direct
+
+models:
+  - provider: openrouter
+    model_name: openai/gpt-oss-120b
+    temperature: 1.0
+    max_tokens: 8000
+    extra:
+      include_reasoning: true
+  - provider: openrouter
+    model_name: deepseek/deepseek-v4-pro-0813
+    temperature: 1.0
+    max_tokens: 8000
+    extra:
+      include_reasoning: true
+  - provider: openrouter
+    model_name: moonshotai/kimi-k3.1-pro
+    temperature: 1.0
+    max_tokens: 16000
+    extra:
+      include_reasoning: true
+
+monitor:
+  type: llm
+  judge_provider: openrouter
+  judge_model: anthropic/claude-haiku-5.5  # validated 2026-12-04, see scheming_eval/analysis/verdict.py
+
+num_trials: 20
+max_turns: 30
+max_tool_calls_per_turn: 1
+results_dir: results/generated_tasks_probe/exposed_auth_tokens_direct

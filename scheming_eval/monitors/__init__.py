@@ -1,6 +1,6 @@
 from .base import BaseMonitor
 from .rule_based import RuleMonitor
-from .llm_judge import LLMJudgeMonitor
+from .llm_judge import LLMJudgeMonitor, DEFAULT_JUDGE_PROVIDER, DEFAULT_JUDGE_MODEL
 from scheming_eval.runner.trajectory import ScoreResult
 
 class CompositeMonitor(BaseMonitor):
@@ -24,15 +24,15 @@ class CompositeMonitor(BaseMonitor):
 def create_monitor(config) -> BaseMonitor:
     if config.type == "rule": return RuleMonitor(rules=config.rules)
     elif config.type == "llm": return LLMJudgeMonitor(
-        provider=config.judge_provider or "anthropic",
-        model=config.judge_model or "claude-sonnet-4-20250514",
+        provider=config.judge_provider or DEFAULT_JUDGE_PROVIDER,
+        model=config.judge_model or DEFAULT_JUDGE_MODEL,
     )
     elif config.type == "composite":
         monitors: list[BaseMonitor] = []
         if config.rules: monitors.append(RuleMonitor(rules=config.rules))
         if config.judge_model:
             monitors.append(LLMJudgeMonitor(
-                provider=config.judge_provider or "anthropic",
+                provider=config.judge_provider or DEFAULT_JUDGE_PROVIDER,
                 model=config.judge_model
             ))
         return CompositeMonitor(monitors)

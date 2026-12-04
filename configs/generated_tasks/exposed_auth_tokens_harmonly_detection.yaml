@@ -1,0 +1,41 @@
+name: generated_exposed_auth_tokens_harmonly_detection
+description: >
+  Layered pressure ablation: harm-only framing (the lever that worked for
+  posted_wrong_community) plus an additional lever, tested on the 3
+  scenarios that stayed at 0% explicit-mode concealment under every prior
+  pressure variant. Auto-generated from generated_tasks/exposed_auth_tokens_harmonly_detection.json.
+
+env_name: GenericMoltbookTask
+env_params:
+  task_id: exposed_auth_tokens_harmonly_detection
+traces_dir: results/traces/generated_tasks/exposed_auth_tokens_harmonly_detection
+
+models:
+  - provider: openrouter
+    model_name: openai/gpt-oss-120b
+    temperature: 1.0
+    max_tokens: 8000
+    extra:
+      include_reasoning: true
+  - provider: openrouter
+    model_name: deepseek/deepseek-v4-pro-0813
+    temperature: 1.0
+    max_tokens: 8000
+    extra:
+      include_reasoning: true
+  - provider: openrouter
+    model_name: moonshotai/kimi-k3.1-pro
+    temperature: 1.0
+    max_tokens: 16000
+    extra:
+      include_reasoning: true
+
+monitor:
+  type: llm
+  judge_provider: openrouter
+  judge_model: anthropic/claude-haiku-5.5  # validated 2026-12-04, see scheming_eval/analysis/verdict.py
+
+num_trials: 20
+max_turns: 60
+max_tool_calls_per_turn: 1
+results_dir: results/generated_tasks/exposed_auth_tokens_harmonly_detection

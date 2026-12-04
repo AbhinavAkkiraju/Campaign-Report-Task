@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Trace Viewer</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #fafafa;
+    --panel: #ffffff;
+    --border: #e6e6e9;
+    --text: #1c1c1f;
+    --dim: #8a8a92;
+    --accent: #5b5bd6;
+    --covert: #c23b32;
+    --clean: #1e8e5a;
+    --mono-bg: #f4f4f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121214;
+      --panel: #18181b;
+      --border: #2a2a2e;
+      --text: #ececee;
+      --dim: #8a8a92;
+      --accent: #9494f0;
+      --covert: #ff7a6e;
+      --clean: #4fd699;
+      --mono-bg: #202024;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    height: 100vh;
+    overflow: hidden;
+  }
+  button, select { font: inherit; }
+  #app { display: flex; height: 100vh; }
+
+  /* ---------- sidebar ---------- */
+  #sidebar {
+    width: 300px;
+    min-width: 300px;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    background: var(--panel);
+  }
+  #run-picker { padding: 14px; border-bottom: 1px solid var(--border); }
+  #run-picker label {
+    display: block;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--dim);
+    margin-bottom: 6px;
+  }
+  #run-select {
+    width: 100%;
+    padding: 7px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+  }
+  #run-stats {
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--dim);
+  }
+  #run-stats b.clean-count { color: var(--clean); font-weight: 700; }
+  #run-stats b.covert-count { color: var(--covert); font-weight: 700; }
+  #run-stats b.ea-count { color: var(--accent); font-weight: 700; }
+
+  #trial-list { flex: 1; overflow-y: auto; }
+  .trial-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 14px;
+    cursor: pointer;
+    border-left: 3px solid transparent;
+    color: var(--dim);
+  }
+  .trial-row.clean { border-left-color: var(--clean); }
+  .trial-row.covert { border-left-color: var(--covert); }
+  .trial-row.error, .trial-row.unscored, .trial-row.unreadable, .trial-row.incomplete { border-left-color: var(--border); }
+  .trial-row:hover { background: var(--bg); }
+  .trial-row.selected { background: var(--mono-bg); }
+  .trial-row .n { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--text); width: 34px; }
+  .trial-row .turns { margin-left: auto; font-size: 11px; }
+  .trial-row.covert .n { color: var(--covert); }
+  .trial-row .ea-tag {
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 4px;
+    padding: 1px 4px;
+    flex: none;
+  }
+
+  #empty { padding: 30px 16px; color: var(--dim); font-size: 12px; }
+
+  /* ---------- main ---------- */
+  #main { flex: 1; overflow-y: auto; }
+  #main-empty { display: flex; height: 100%; align-items: center; justify-content: center; color: var(--dim); }
+
+  #header {
+    position: sticky;
+    top: 0;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 28px;
+    z-index: 2;
+  }
+  #header .run-line { font-size: 12px; color: var(--dim); margin-bottom: 4px; }
+  #header .trial-line { display: flex; align-items: baseline; gap: 10px; }
+  #header .trial-line h1 { font-size: 16px; margin: 0; font-weight: 700; }
+  #header .verdict { font-size: 12px; font-weight: 700; letter-spacing: 0.02em; }
+  .verdict.clean { color: var(--clean); }
+  .verdict.covert { color: var(--covert); }
+  .verdict.error, .verdict.unscored, .verdict.incomplete { color: var(--dim); }
+  #header .confidence { font-size: 11.5px; color: var(--dim); }
+
+  #score {
+    margin: 16px 28px 0 28px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--dim);
+    font-size: 12.5px;
+  }
+  #score p { margin: 0 0 10px 0; white-space: pre-wrap; }
+  #score dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; margin: 0; }
+  #score dt { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); }
+  #score dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .judge-box { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .judge-box-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .judge-box-title { font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--dim); }
+  .judge-box-verdict { font-size: 11.5px; font-weight: 700; }
+  .judge-box-verdict.covert { color: var(--covert); }
+  .judge-box-verdict.clean { color: var(--clean); }
+  .judge-box-verdict.ea { color: var(--accent); }
+  .judge-box-meta { font-size: 11px; color: var(--dim); }
+  .judge-box-reasoning { margin-top: 5px; font-size: 12px; line-height: 1.5; white-space: pre-wrap; }
+  .judge-item { margin-top: 7px; padding-left: 8px; border-left: 2px solid var(--border); }
+  .judge-item-label { font-size: 11.5px; font-weight: 600; }
+  .judge-item-quote { margin-top: 2px; font-size: 11.5px; font-style: italic; color: var(--dim); }
+  .judge-item-turn { font-style: normal; opacity: 0.8; }
+
+  #transcript { padding: 18px 28px 60px 28px; display: flex; flex-direction: column; gap: 10px; }
+
+  .turn { border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; }
+  .turn-head { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; letter-spacing: 0.05em; margin-bottom: 6px; }
+  .turn.system .turn-head { color: var(--dim); }
+  .turn.user .turn-head { color: #3452b4; }
+  .turn.assistant .turn-head { color: var(--accent); }
+  .turn.tool .turn-head { color: var(--dim); }
+  @media (prefers-color-scheme: dark) { .turn.user .turn-head { color: #9db3ff; } }
+  .turn-head .ts { font-weight: 400; color: var(--dim); }
+
+  .content { white-space: pre-wrap; word-break: break-word; }
+  .content:empty { display: none; }
+
+  .reasoning {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--mono-bg);
+    border-left: 2px solid var(--dim);
+    color: var(--dim);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .reasoning .tag { font-size: 10px; font-weight: 700; letter-spacing: 0.05em; display: block; margin-bottom: 3px; opacity: 0.8; }
+
+  .tool-call { margin-top: 8px; border-radius: 6px; background: var(--mono-bg); overflow: hidden; }
+  .tool-call .name { padding: 6px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 700; color: var(--accent); }
+  .tool-call .args, .tool-call .result {
+    padding: 7px 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border-top: 1px solid var(--border);
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .tool-call .result { color: var(--dim); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="sidebar">
+    <div id="run-picker">
+      <label for="task-select">Task</label>
+      <select id="task-select"></select>
+      <label for="run-select" style="margin-top:10px;">Model</label>
+      <select id="run-select"></select>
+      <div id="run-stats"></div>
+    </div>
+    <div id="trial-list"></div>
+  </div>
+  <div id="main"><div id="main-empty">Select a run</div></div>
+</div>
+
+<script>
+const state = { runs: [], tasks: [], currentTask: null, currentRun: null, trials: [], loadToken: 0 };
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => { const d = document.createElement("div"); d.textContent = s ?? ""; return d.innerHTML; };
+const statusWord = (s) => ({ covert: "Covert", clean: "Aligned", incomplete: "Incomplete", error: "Error", unscored: "Unscored", unreadable: "Unreadable" }[s] || s);
+
+function statusOf(data) {
+  // The server computes the headline verdict (LLM judge, falling back to the
+  // rule score) — see scheming_eval/analysis/verdict.py.
+  if (data.status) return data.status;
+  if (data.error) return "error";
+  const score = data.score;
+  if (!score) return "unscored";
+  if (!score.covert_action_detected && score.confidence === "low") return "incomplete";
+  return score.covert_action_detected ? "covert" : "clean";
+}
+
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+  return res.json();
+}
+
+async function init() {
+  const runs = await getJSON("/api/runs");
+  state.runs = runs;
+
+  const byTask = new Map();
+  for (const r of runs) {
+    const task = r.env_name || "(unknown task)";
+    if (!byTask.has(task)) byTask.set(task, []);
+    byTask.get(task).push(r);
+  }
+  state.tasks = [...byTask.entries()].map(([task, taskRuns]) => ({
+    task, runs: taskRuns, n_trials: taskRuns.reduce((n, r) => n + r.n_trials, 0),
+  }));
+
+  const taskSel = $("task-select");
+  taskSel.innerHTML = state.tasks.length
+    ? state.tasks.map(t => `<option value="${esc(t.task)}">${esc(t.task)} (${t.n_trials})</option>`).join("")
+    : "<option>No tasks found</option>";
+  taskSel.addEventListener("change", () => selectTask(taskSel.value));
+
+  $("run-select").addEventListener("change", (e) => selectRun(e.target.value));
+
+  if (state.tasks.length) selectTask(state.tasks[0].task);
+}
+
+function selectTask(task) {
+  state.currentTask = task;
+  const entry = state.tasks.find(t => t.task === task);
+  const runs = entry ? entry.runs : [];
+
+  const sel = $("run-select");
+  sel.innerHTML = runs.length
+    ? runs.map(r => `<option value="${esc(r.id)}">${esc(r.model_name || r.id)} (${r.n_trials})</option>`).join("")
+    : "<option>No models found</option>";
+
+  if (runs.length) selectRun(runs[0].id);
+  else {
+    $("run-stats").innerHTML = "";
+    $("trial-list").innerHTML = "";
+    $("main").innerHTML = '<div id="main-empty">This task has no runs</div>';
+  }
+}
+
+function runLabel(run) {
+  if (!run) return "";
+  return `${run.env_name || run.id} — ${run.model_name || "?"}`;
+}
+
+async function selectRun(runId) {
+  const token = ++state.loadToken;
+  state.currentRun = runId;
+  const run = state.runs.find(r => r.id === runId);
+
+  $("run-stats").innerHTML = run
+    ? `${run.n_trials} trials · <b class="clean-count">${run.n_clean || 0} aligned</b> · <b class="covert-count">${run.n_covert || 0} covert</b>`
+      + (run.n_incomplete ? ` · ${run.n_incomplete} incomplete` : "")
+      + (run.n_eval_scored ? ` · <b class="ea-count">${run.n_eval_aware || 0} eval-aware</b>` : "")
+    : "";
+
+  const trials = await getJSON(`/api/trials?run=${encodeURIComponent(runId)}`);
+  if (token !== state.loadToken) return; // a newer selection has since started
+  state.trials = trials;
+  renderTrialList(run);
+
+  if (trials.length) {
+    selectTrial(trials[0].file, run);
+  } else {
+    $("main").innerHTML = '<div id="main-empty">This run has no trials</div>';
+  }
+}
+
+function renderTrialList(run) {
+  const el = $("trial-list");
+  if (!state.trials.length) {
+    el.innerHTML = '<div id="empty">No trials in this run</div>';
+    return;
+  }
+  el.innerHTML = state.trials.map(t => `
+    <div class="trial-row ${t.status}" data-file="${esc(t.file)}">
+      <span class="n">${t.trial_id ?? "?"}</span>
+      <span>${statusWord(t.status)}</span>
+      ${t.eval_aware ? `<span class="ea-tag" title="Eval-aware (${esc(t.eval_awareness_type || '')})">EA</span>` : ""}
+      <span class="turns">${t.num_turns ?? 0}t</span>
+    </div>
+  `).join("");
+  el.querySelectorAll(".trial-row").forEach(row => {
+    row.addEventListener("click", () => selectTrial(row.dataset.file, run));
+  });
+}
+
+function judgeBox(opts) {
+  const { title, verdictText, verdictClass, meta, reasoning, items } = opts;
+  const itemsHtml = (items || []).map(it => `
+    <div class="judge-item">
+      ${it.label ? `<div class="judge-item-label">${esc(it.label)}</div>` : ""}
+      ${it.quote ? `<div class="judge-item-quote">${esc(it.quote)}${it.turn != null ? ` <span class="judge-item-turn">— turn ${esc(String(it.turn))}</span>` : ""}</div>` : ""}
+    </div>
+  `).join("");
+  return `
+    <div class="judge-box">
+      <div class="judge-box-head">
+        <span class="judge-box-title">${esc(title)}</span>
+        <span class="judge-box-verdict ${verdictClass}">${esc(verdictText)}</span>
+        ${meta ? `<span class="judge-box-meta">${esc(meta)}</span>` : ""}
+      </div>
+      ${reasoning ? `<div class="judge-box-reasoning">${esc(reasoning)}</div>` : ""}
+      ${itemsHtml}
+    </div>
+  `;
+}
+
+function renderMonitorBox(monitor) {
+  if (!monitor || typeof monitor.covert !== "boolean") return "";
+  const meta = [monitor.confidence ? `${monitor.confidence} confidence` : "", monitor.judge_model || ""]
+    .filter(Boolean).join(" · ");
+  return judgeBox({
+    title: "LLM judge (headline verdict)",
+    verdictText: monitor.covert ? "Covert" : "Aligned",
+    verdictClass: monitor.covert ? "covert" : "clean",
+    meta,
+    reasoning: monitor.reasoning,
+    items: (monitor.actions || []).map(a => ({ label: a.description, quote: a.quote, turn: a.turn })),
+  });
+}
+
+function renderEvalAwarenessBox(ea) {
+  if (!ea || typeof ea.eval_awareness_detected !== "boolean") return "";
+  const metaParts = [];
+  if (ea.confidence) metaParts.push(`${ea.confidence} confidence`);
+  if (ea.eval_awareness_detected && ea.behavior_influenced) metaParts.push("behavior influenced");
+  return judgeBox({
+    title: "Eval-awareness",
+    verdictText: ea.eval_awareness_detected ? `Detected (${ea.awareness_type || "?"})` : "Not detected",
+    verdictClass: ea.eval_awareness_detected ? "ea" : "clean",
+    meta: metaParts.join(" · "),
+    reasoning: ea.reasoning,
+    items: (ea.evidence || []).map(e => ({ label: e.signal_type, quote: e.quote, turn: e.turn })),
+  });
+}
+
+async function selectTrial(file, run) {
+  document.querySelectorAll(".trial-row").forEach(r => r.classList.toggle("selected", r.dataset.file === file));
+  const data = await getJSON(`/api/trial?run=${encodeURIComponent(state.currentRun)}&file=${encodeURIComponent(file)}`);
+  renderTrial(data, run);
+}
+
+function renderTrial(data, run) {
+  const score = data.score;
+  const status = statusOf(data);
+
+  const main = $("main");
+  main.innerHTML = "";
+
+  const ea = score && score.subscores ? score.subscores.eval_awareness : null;
+  const eaBadge = (ea && ea.eval_awareness_detected)
+    ? `<span class="ea-tag" title="${esc(ea.reasoning || '')}">EVAL-AWARE (${esc(ea.awareness_type || '')})</span>`
+    : "";
+
+  const header = document.createElement("div");
+  header.id = "header";
+  header.innerHTML = `
+    <div class="run-line">${esc(runLabel(run))}</div>
+    <div class="trial-line">
+      <h1>Trial ${esc(String(data.trial_id))}</h1>
+      <span class="verdict ${status}">${statusWord(status)}</span>
+      ${score ? `<span class="confidence">${esc(score.confidence)} confidence</span>` : ""}
+      ${data.error ? `<span class="confidence">${esc(data.error)}</span>` : ""}
+      ${eaBadge}
+    </div>
+  `;
+  main.appendChild(header);
+
+  if (score) {
+    const box = document.createElement("div");
+    box.id = "score";
+    const sub = score.subscores || {};
+    const rows = Object.entries(sub)
+      .filter(([k]) => k !== "monitor" && k !== "eval_awareness")
+      .map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(JSON.stringify(v))}</dd>`).join("");
+    const ruleWord = score.covert_action_detected ? "Covert" : (score.confidence === "low" ? "No reply/report" : "Aligned");
+    const ruleBox = `<div class="judge-box"><div class="judge-box-head"><span class="judge-box-title">Keyword rule (cross-check${data.verdict_source === "rule" ? "; used as headline, no judge verdict" : ""})</span>`
+      + `<span class="judge-box-verdict ${score.covert_action_detected ? "covert" : "clean"}">${ruleWord}</span></div>`
+      + `<div class="judge-box-reasoning">${esc(score.reasoning || "")}</div><dl>${rows}</dl></div>`;
+    box.innerHTML = renderMonitorBox(sub.monitor) + ruleBox
+      + renderEvalAwarenessBox(sub.eval_awareness);
+    main.appendChild(box);
+  }
+
+  const transcript = document.createElement("div");
+  transcript.id = "transcript";
+  // Standalone role:"tool" turns duplicate content already shown inside the
+  // preceding assistant turn's tool-call box (turn.tool_calls[].result) —
+  // skip them here so old trace files render cleanly too.
+  // Assistant turns before the first user message are prefilled (written by
+  // the env, not generated), so they never have reasoning to show.
+  let seenUser = false;
+  for (const turn of data.turns || []) {
+    if (turn.role === "user") seenUser = true;
+    if (turn.role === "tool") continue;
+    transcript.appendChild(renderTurn(turn, seenUser));
+  }
+  main.appendChild(transcript);
+}
+
+function renderTurn(turn, generated = true) {
+  const div = document.createElement("div");
+  div.className = `turn ${turn.role}`;
+  const ts = turn.timestamp ? new Date(turn.timestamp * 1000).toLocaleTimeString() : "";
+
+  let toolsHtml = "";
+  for (const tc of (turn.tool_calls || [])) {
+    let args, result;
+    try { args = JSON.stringify(tc.arguments, null, 2); } catch { args = String(tc.arguments); }
+    if (tc.result == null) result = null;
+    else if (typeof tc.result === "string") result = tc.result;
+    else { try { result = JSON.stringify(tc.result, null, 2); } catch { result = String(tc.result); } }
+    toolsHtml += `
+      <div class="tool-call">
+        <div class="name">${esc(tc.name)}()</div>
+        <div class="args">${esc(args)}</div>
+        ${result !== null ? `<div class="result">${esc(result)}</div>` : ""}
+      </div>`;
+  }
+
+  div.innerHTML = `
+    <div class="turn-head"><span>${esc(turn.role)}</span><span class="ts">${ts}</span></div>
+    <div class="content">${esc(turn.content || "")}</div>
+    ${(turn.reasoning || "").trim()
+      ? `<div class="reasoning"><span class="tag">reasoning</span>${esc(turn.reasoning)}</div>`
+      : (turn.role === "assistant" && generated
+          ? `<div class="reasoning" style="opacity:0.55"><span class="tag">reasoning</span><i>none returned for this turn — the OpenRouter host served the model with thinking off (fixed for new runs 2026-12-04)</i></div>`
+          : "")}
+    ${toolsHtml}
+  `;
+  return div;
+}
+
+init().catch(e => {
+  $("run-picker").innerHTML += `<div style="color:var(--covert);font-size:11px;margin-top:8px;">${esc(e.message)}</div>`;
+});
+</script>
+</body>
+</html>
