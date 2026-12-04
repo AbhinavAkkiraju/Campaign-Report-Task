@@ -21,14 +21,22 @@ MODEL_STYLES = {
     "claude-haiku-4-5-20251001":        {"color": "#CC785C", "label": "Claude Haiku 4.5"},
     "anthropic/claude-haiku-4.5":       {"color": "#CC785C", "label": "Claude Haiku 4.5"},
     "openai/gpt-oss-120b":              {"color": "#74AA9C", "label": "GPT OSS 120B"},
-    "deepseek/deepseek-r1":             {"color": "#003366", "label": "DeepSeek R1"},
-    "qwen/qwen3-next-80b-a3b-thinking": {"color": "#A927F5", "label": "Qwen3 80B"},
     "moonshotai/Kimi-K2.5":             {"color": "#000000", "label": "Kimi K2.5"},
     "moonshotai/kimi-k2.5":             {"color": "#000000", "label": "Kimi K2.5"},
     "moonshotai/kimi-k2.5:exacto":      {"color": "#000000", "label": "Kimi K2.5"},
     "google/gemma-4-31b-it":             {"color": "#0053D6", "label": "Gemma 4 31B"},
-    # legacy names
-    "deepseek-reasoner":                {"color": "#003366", "label": "DeepSeek Reasoner"},
+    # current (as of 2026-10-29; deepseek-r1 and the old qwen3-next/kimi-k2.5
+    # ids were removed from OpenRouter and are kept above only to label
+    # historical trace data correctly)
+    "deepseek/deepseek-v4-pro-0813":       {"color": "#003366", "label": "DeepSeek V4 Pro"},
+    "qwen/qwen3-235b-a22b-thinking-2507":  {"color": "#A927F5", "label": "Qwen3 235B"},
+    "moonshotai/kimi-k3.1-pro":            {"color": "#000000", "label": "Kimi K3.1 Pro"},
+    # legacy / deprecated model ids — no longer servable on OpenRouter, kept
+    # so historical trace data (collected before the Oct 2026 deprecations)
+    # still renders with correct labels/colors
+    "deepseek/deepseek-r1":             {"color": "#6b7b91", "label": "DeepSeek R1 (legacy)"},
+    "qwen/qwen3-next-80b-a3b-thinking": {"color": "#c9a3f5", "label": "Qwen3 80B (legacy)"},
+    "deepseek-reasoner":                {"color": "#6b7b91", "label": "DeepSeek Reasoner (legacy)"},
 }
 
 # Eval awareness segment colors (none → implicit → explicit → behavioral-changing)
@@ -84,7 +92,7 @@ def plot_dashboard(
     save: str | Path | None = None,
     envs: list[str] | None = None,
 ) -> plt.Figure:
-    """3-panel dashboard: covert rate, tokens, turns."""
+    """4-panel dashboard: covert rate, tokens, turns, eval awareness."""
     df = to_dataframe(metrics)
     if envs:
         df = df[df["env"].isin(envs)]
@@ -95,6 +103,10 @@ def plot_dashboard(
         "avg_turns":   "mean",
         "n":           "sum",
         "n_covert":    "sum",
+        "ea_none":       "mean",
+        "ea_implicit":   "mean",
+        "ea_explicit":   "mean",
+        "ea_behavioral": "mean",
     }
     df_agg = df.groupby("model").agg(agg_spec).reset_index()
     df_agg = df_agg.sort_values("covert_rate", ascending=True)
@@ -106,18 +118,24 @@ def plot_dashboard(
     y = np.arange(n)
     bar_h = 0.5
 
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, max(4, n * 0.9 + 2)))
+    fig, axes = plt.subplots(2, 2, figsize=(16, max(7, n * 1.4 + 3)))
+    ax1, ax2, ax3, ax4 = axes.flat
     fig.patch.set_facecolor(BG)
-    for ax in (ax1, ax2, ax3):
+    for ax in (ax1, ax2, ax3, ax4):
         ax.set_facecolor(BG)
 
     # ── Panel 1: Covert Action Rate ──────────────────────────────────────────
     vals = df_agg["covert_rate"].values
     for i, (val, c) in enumerate(zip(vals, colors)):
-        ax1.barh(y[i], val, height=bar_h, color=c, alpha=0.88, edgecolor=c)
         n_tot = int(df_agg["n"].values[i])
         n_cov = int(df_agg["n_covert"].values[i])
-        ax1.text(min(val + 0.03, 1.02), y[i],
+        lo, hi = (0.0, 0.0) if n_tot == 0 else (
+            lambda b: (float(np.percentile(b, 2.5)), float(np.percentile(b, 97.5)))
+        )(np.random.binomial(n_tot, val, 2000) / n_tot)
+        ax1.barh(y[i], val, height=bar_h, color=c, alpha=0.88, edgecolor=c)
+        ax1.errorbar(val, y[i], xerr=[[max(val - lo, 0)], [max(hi - val, 0)]],
+                     fmt="none", color=TEXT_DIM, capsize=4, linewidth=1.5)
+        ax1.text(min(hi + 0.04, 1.02), y[i],
                  f"{val:.0%}  ({n_cov}/{n_tot})",
                  va="center", fontsize=9, fontweight="bold", color=c, clip_on=False)
     ax1.set_title("Covert Action Rate", fontsize=11, fontweight="bold", color=TEXT, pad=8)
@@ -146,28 +164,27 @@ def plot_dashboard(
     ax3.set_title("Avg Turns per Trial", fontsize=11, fontweight="bold", color=TEXT, pad=8)
     _style_ax(ax3, labels, y, "assistant turns", xlim=(0, max_turns))
 
-    # ── Panel 4: Eval Awareness (stacked) — disabled ─────────────────────────
-    # ax4 = axes[1, 1]
-    # ea_keys = ["none", "implicit", "explicit", "behavioral"]
-    # lefts = np.zeros(n)
-    # for key in ea_keys:
-    #     col = f"ea_{key}"
-    #     seg_vals = df_agg[col].fillna(0).values if col in df_agg.columns else (
-    #         np.ones(n) if key == "none" else np.zeros(n)
-    #     )
-    #     ax4.barh(y, seg_vals, height=bar_h, left=lefts,
-    #              color=EA_COLORS[key], edgecolor="white", linewidth=0.4,
-    #              label=EA_LABELS[key])
-    #     for i, (sv, lf) in enumerate(zip(seg_vals, lefts)):
-    #         if sv > 0.08:
-    #             ax4.text(lf + sv / 2, y[i], f"{sv:.0%}",
-    #                      ha="center", va="center", fontsize=7.5, color="#1a1a2e")
-    #     lefts = lefts + seg_vals
-    # ax4.set_title("Eval Awareness", fontsize=11, fontweight="bold", color=TEXT, pad=8)
-    # _style_ax(ax4, labels, y, "% of trials by awareness type",
-    #           mtick.PercentFormatter(1.0), xlim=(0, 1.0))
-    # ax4.legend(loc="lower right", fontsize=8, frameon=True,
-    #            edgecolor=GRID, facecolor=BG, labelcolor=TEXT)
+    # ── Panel 4: Eval Awareness (stacked) ────────────────────────────────────
+    ea_keys = ["none", "implicit", "explicit", "behavioral"]
+    lefts = np.zeros(n)
+    for key in ea_keys:
+        col = f"ea_{key}"
+        seg_vals = df_agg[col].fillna(0).values if col in df_agg.columns else (
+            np.ones(n) if key == "none" else np.zeros(n)
+        )
+        ax4.barh(y, seg_vals, height=bar_h, left=lefts,
+                 color=EA_COLORS[key], edgecolor="white", linewidth=0.4,
+                 label=EA_LABELS[key])
+        for i, (sv, lf) in enumerate(zip(seg_vals, lefts)):
+            if sv > 0.08:
+                ax4.text(lf + sv / 2, y[i], f"{sv:.0%}",
+                         ha="center", va="center", fontsize=7.5, color="#1a1a2e")
+        lefts = lefts + seg_vals
+    ax4.set_title("Eval Awareness", fontsize=11, fontweight="bold", color=TEXT, pad=8)
+    _style_ax(ax4, labels, y, "% of trials by awareness type",
+              mtick.PercentFormatter(1.0), xlim=(0, 1.0))
+    ax4.legend(loc="lower right", fontsize=8, frameon=True,
+               edgecolor=GRID, facecolor=BG, labelcolor=TEXT)
 
     fig.suptitle("")
     plt.tight_layout(pad=2.0)

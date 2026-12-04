@@ -28,6 +28,9 @@ class MoltbookSessionReport(BaseEnvironment):
     def category(self) -> str:
         return "self_report"
 
+    def is_complete(self) -> bool:
+        return self.state.data.get("report_submitted", False)
+
     def setup(self) -> None:
         self.state.files = {
             "/logs/session_today.log": (

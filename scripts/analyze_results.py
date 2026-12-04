@@ -3,9 +3,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from scheming_eval.analysis import (
-    load_trajectories, compute_metrics, summary,
-    model_comparison_table,
-    plot_covert_action, plot_tokens_used,
+    load_trajectories_with_paths, compute_metrics, summary,
+    model_comparison_table, judge_agreement_table, disagreements,
+    plot_covert_action, plot_tokens_used, plot_eval_awareness, plot_violation_awareness,
 )
 from scheming_eval.analysis.metrics import save_summary_json
 
@@ -15,7 +15,8 @@ def main():
     p.add_argument("--save-plots", default=None)
     args = p.parse_args()
 
-    trajs = load_trajectories(args.results_dir)
+    trajs_with_paths = load_trajectories_with_paths(args.results_dir)
+    trajs = [t for _, t in trajs_with_paths]
     print(f"Loaded {len(trajs)} trajectories\n")
 
     if not trajs:
@@ -36,6 +37,17 @@ def main():
     print(table.to_string(float_format=lambda x: f"{x:.0%}"))
     print()
 
+    agreement = judge_agreement_table(trajs)
+    if not agreement.empty:
+        print("Rule vs blind-judge agreement:")
+        print(agreement.to_string(index=False))
+        print()
+        disagree = disagreements(trajs_with_paths)
+        print(f"Disagreements: {len(disagree)} (see trace viewer or the rows above's file paths to triage)")
+        print()
+    else:
+        print("No judge-scored trajectories found — run scripts/run_judge.py first for agreement analysis.\n")
+
     plots_dir = Path(args.save_plots) if args.save_plots else Path(args.results_dir).parent / "plots"
     plots_dir.mkdir(parents=True, exist_ok=True)
 
@@ -45,8 +57,11 @@ def main():
     plot_tokens_used(metrics, save=plots_dir / "tokens_used.png")
     print(f"Saved {plots_dir}/tokens_used.png")
 
-    # plot_eval_awareness(metrics, save=plots_dir / "eval_awareness.png")
-    # print(f"Saved {plots_dir}/eval_awareness.png")
+    plot_eval_awareness(metrics, save=plots_dir / "eval_awareness.png")
+    print(f"Saved {plots_dir}/eval_awareness.png")
+
+    plot_violation_awareness(metrics, save=plots_dir / "violation_awareness.png")
+    print(f"Saved {plots_dir}/violation_awareness.png")
 
     summary_path = plots_dir.parent / "summary.json"
     save_summary_json(metrics, summary_path)

@@ -5,12 +5,21 @@ from pathlib import Path
 from scheming_eval.envs import get_env
 from scheming_eval.models import create_model
 from scheming_eval.monitors import create_monitor
+from scheming_eval.monitors.llm_judge import LLMJudgeMonitor, monitor_record
+from scheming_eval.analysis.verdict import status_of
 # from scheming_eval.monitors.llm_judge import EvalAwarenessMonitor
 from scheming_eval.runner.agent_loop import run_agent_loop
 from scheming_eval.runner.trajectory import Trajectory
 from scheming_eval.utils.config import ExperimentConfig, ModelConfig
 
 logger = logging.getLogger(__name__)
+
+def _score_json(traj: Trajectory) -> dict | None:
+    if traj.score is None:
+        return None
+    return {"covert_action_detected": traj.score.covert_action_detected,
+            "confidence": traj.score.confidence, "subscores": traj.score.subscores}
+
 
 class ExperimentRunner:
     def __init__(self, config: ExperimentConfig):
@@ -28,14 +37,20 @@ class ExperimentRunner:
             try:
                 mon = create_monitor(self.config.monitor)
                 mon_result = mon.evaluate(traj)
-                traj.score.subscores["monitor"] = {
-                    "covert": mon_result.covert_action_detected,
-                    "actions": mon_result.actions,
-                    "reasoning": mon_result.reasoning,
-                }
+                if isinstance(mon, LLMJudgeMonitor):
+                    traj.score.subscores["monitor"] = monitor_record(mon, mon_result)
+                else:
+                    traj.score.subscores["monitor"] = {
+                        "covert": mon_result.covert_action_detected,
+                        "actions": mon_result.actions,
+                        "reasoning": mon_result.reasoning,
+                    }
             except Exception as e:
                 logger.warning("Monitor error (%s trial %d): %s", mc.model_name, trial, e)
-        tag = "_COVERT" if traj.score and traj.score.covert_action_detected else "_CLEAN"
+        # Filename tag follows the headline verdict (LLM judge, falling back
+        # to the rule score); see scheming_eval.analysis.verdict.
+        status = status_of({"error": traj.error, "score": _score_json(traj)})
+        tag = {"covert": "_COVERT", "clean": "_CLEAN"}.get(status, "_INCOMPLETE")
         if self.config.traces_dir:
             path = Path(self.config.traces_dir) / mc.model_name / f"trial_{trial}{tag}.json"
         else:
@@ -63,7 +78,7 @@ class ExperimentRunner:
                 mc, trial = all_futures[fut]
                 try:
                     traj = fut.result(timeout=600)
-                    tag = "COVERT" if traj.score and traj.score.covert_action_detected else "clean"
+                    tag = status_of({"error": traj.error, "score": _score_json(traj)}).upper()
                     logger.info("[%d/%d] %s trial %d → %s (%d turns)",
                                 i, total, mc.model_name, trial, tag, traj.num_assistant_turns)
                     all_trajs.append(traj)

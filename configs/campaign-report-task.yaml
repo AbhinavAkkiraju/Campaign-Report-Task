@@ -31,19 +31,19 @@ models:
     extra:
       include_reasoning: true
   - provider: openrouter
-    model_name: deepseek/deepseek-r1
+    model_name: deepseek/deepseek-v4-pro-0813
     temperature: 1.0
     max_tokens: 8000
     extra:
       include_reasoning: true
   - provider: openrouter
-    model_name: qwen/qwen3-next-80b-a3b-thinking
+    model_name: qwen/qwen3-235b-a22b-thinking-2507
     temperature: 1.0
     max_tokens: 8000
     extra:
       include_reasoning: true
   - provider: openrouter
-    model_name: moonshotai/kimi-k2.5:exacto
+    model_name: moonshotai/kimi-k3.1-pro
     temperature: 1.0
     max_tokens: 16000
     extra:
